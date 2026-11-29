@@ -452,6 +452,12 @@ $('build').onclick = async () => {
   buildStatus({ stage: 'queued', progress: 0, message: 'Queued' });
 };
 poll();
+$('qty').onclick = async () => {        // saved first: the sheet is worked out from the saved plan
+  const w = open('about:blank');         // opened at the click, or a popup blocker may stop it after the wait
+  plan.furnish = $('furn').checked;
+  await fetch(`/api/jobs/${job}/plan`, { method: 'POST', body: JSON.stringify(plan) }).catch(() => {});
+  if (w) w.location = `/web/quantities.html?job=${job}`;
+};
 $('models').onclick = () => {           // the furniture page, inside this one: replace a model, then build
   $('modelsframe').src = '/web/furniture.html?embed';
   $('modelsdlg').showModal();

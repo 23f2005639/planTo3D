@@ -16,7 +16,7 @@ MAX_UPLOAD = 200 * 1024 * 1024       # plans are small; recordings sent for MP4 
 BUILD_TIMEOUT = 2 * 3600        # seconds; a high-quality build of a large house takes well under an hour
 ID = re.compile(r"^[a-f0-9]{12}$")
 sys.path.insert(0, HERE)
-import catalog, detect, fetch_assets, furnish  # noqa: E402
+import catalog, detect, fetch_assets, furnish, quantities  # noqa: E402
 
 os.makedirs(JOBS, exist_ok=True)
 builds = queue.Queue()
@@ -394,6 +394,16 @@ class H(BaseHTTPRequestHandler):
             except Exception:
                 traceback.print_exc()
                 return self.send(500, {"error": "The furniture could not be worked out - see the server log."})
+        m = re.match(r"^/api/jobs/([a-f0-9]{12})/quantities$", p)
+        if m:
+            f = os.path.join(jdir(m.group(1)), "plan.json")
+            if not os.path.exists(f):
+                return self.send(404, {"error": "no plan yet"})
+            try:
+                return self.send(200, quantities.quantities(json.load(open(f))))
+            except Exception:
+                traceback.print_exc()
+                return self.send(500, {"error": "The quantities could not be worked out - see the server log."})
         if p == "/api/system":
             return self.send(200, system())
         if p == "/api/jobs":

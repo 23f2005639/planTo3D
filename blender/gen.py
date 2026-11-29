@@ -15,6 +15,7 @@ import bpy  # noqa: E402
 from lib import *  # noqa: E402,F401
 import lib  # noqa: E402
 import furnish  # noqa: E402
+from quantities import FLOOR_MAT, TILE_H, opening_heights, zone_at  # noqa: E402  (shared with the quantities sheet)
 from catalog import CATALOG  # noqa: E402
 from mathutils import Vector  # noqa: E402
 
@@ -41,10 +42,6 @@ mat("turf", tex="leafy_grass", tile=1.0, tint=(0.5, 0.75, 0.35))
 mat("exterior", (0.93, 0.91, 0.87), 0.9, tex="white_plaster_02", tile=2.5, albedo=False)
 mat("cushion", rough=0.95, tex="caban", tile=0.5, tint=(0.55, 0.45, 0.35))
 
-FLOOR_MAT = dict(dress="wood", bedroom="wood", toilet="bathtile", kitchen="marble", living="marble", dining="marble", puja="marble",
-                 wash="concrete", store="concrete", study="wood", passage="tile", balcony="terracotta",
-                 garden="turf", open="pebbles", parking="pavers", yard="pavers", stair="stair", room="tile",
-                 duct="concrete")
 OPEN_SKY = {"open", "garden", "yard"}      # no slab above these
 FINISHES = ("marble", "wood", "tile", "bathtile", "terracotta", "concrete")     # as server.py FINISHES: the walkthrough can swap these
 wall_hex = plan.get("wall_color")          # "#rrggbb" picked on the review page (sRGB); absent = lib's warm white
@@ -78,35 +75,12 @@ def window_parts(windows):
     return out
 
 
-def zone_at(f, x, y):
-    for z in f["rooms"]:
-        for r in z["rects"]:
-            if r[0] - 0.05 <= x <= r[1] + 0.05 and r[2] - 0.05 <= y <= r[3] + 0.05:
-                return z
-    return None
-
-
 def bbox_of(rs):
     return (min(r[0] for r in rs), max(r[1] for r in rs), min(r[2] for r in rs), max(r[3] for r in rs))
 
 
 def boxes_minus(base, holes):
     return disjoint(subtract_all([base], holes))
-
-
-VENT_MAX = 2.6
-
-
-def opening_heights(f, o):
-    r = o["rect"]
-    if o["type"] != "window":
-        return (-1, 7.0)
-    cx, cy = (r[0] + r[1]) / 2, (r[2] + r[3]) / 2
-    sides = [zone_at(f, cx, cy - 1.0), zone_at(f, cx, cy + 1.0)] if o["axis"] == "x" else \
-            [zone_at(f, cx - 1.0, cy), zone_at(f, cx + 1.0, cy)]
-    wet = any(z and z["type"] == "toilet" for z in sides)
-    width = max(r[1] - r[0], r[3] - r[2])
-    return (6.0, 7.5) if wet or width <= VENT_MAX else (3.0, 7.0)
 
 
 CURTAIN_ROOMS = {"bedroom", "living", "dining", "study", "room", "dress", "puja"}
@@ -495,7 +469,7 @@ for k, f in enumerate(floors):
             MATS[f"floor_{k}_{i}"]["finish"], m = m, f"floor_{k}_{i}"
         fl += [(*b[:4], -0.02, 0.0, m) for r in zn["rects"] for b in subtract_all([(*r, -0.02, 0.0)], well)]
     mesh_from_boxes(f"floor_{k}", fl)
-    # wall tiles to 7 ft in toilets
+    # wall tiles to TILE_H (7 ft) in toilets
     # (the room's cells stop a little short of the wall face, so door holes are widened across for the tiles,
     # and edges shared by two slices of the same room are not walls)
     tiles = []
@@ -508,8 +482,8 @@ for k, f in enumerate(floors):
             x0, x1, y0, y1 = r
             tt = 0.03
             own = [(q[0] - 0.05, q[1] + 0.05, q[2] - 0.05, q[3] + 0.05, -1, 99) for q in zn["rects"] if q is not r]
-            tiles += subtract_all([(x0, x1, y0, y0 + tt, 0, 7), (x0, x1, y1 - tt, y1, 0, 7),
-                                   (x0, x0 + tt, y0, y1, 0, 7), (x1 - tt, x1, y0, y1, 0, 7)], own)
+            tiles += subtract_all([(x0, x1, y0, y0 + tt, 0, TILE_H), (x0, x1, y1 - tt, y1, 0, TILE_H),
+                                   (x0, x0 + tt, y0, y1, 0, TILE_H), (x1 - tt, x1, y0, y1, 0, TILE_H)], own)
     if tiles:
         mesh_from_boxes(f"toilet_tiles_{k}", [(*b, "walltile") for b in disjoint(subtract_all(tiles, door_holes))])
     # slab under this storey (k >= 1): the plan outline minus open-to-sky zones and the stairwell below
