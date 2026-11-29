@@ -1,9 +1,9 @@
 // End-to-end check of the site in a real (headless) browser, against a running server:
 // the upload page rejects a non-PDF and accepts a PDF; the review page's "Furniture" box, unticked, gives a draft build
-// whose saved plan has furnish=false, and the build box shows status words and the time left; in the walkthrough, P saves a 4K-size PNG, R records a video, M enlarges the map, N measures and T-T returns to walking.
+// whose saved plan has furnish=false, and the build box shows status words and the time left; in the walkthrough, P saves a 4K-size PNG, R records a video, M enlarges the map, N measures and T-T returns to walking; F changes a floor and the wall colour and saves them; the Website zip loads on its own.
 // Takes about 2 min (one draft build); removes its own job.
 // CHROME=/path/to/chromium node tests/test_site.mjs <plan.pdf> [http://127.0.0.1:8080]
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
@@ -111,7 +111,35 @@ try {
   assert(ihdr.readUInt32BE(16) * ihdr.readUInt32BE(20) >= 0.95 * 3840 * 2160, 'screenshot should be about 4K');
   assert(fs.statSync(path.join(dl, vid)).size > 100e3, 'recording should not be empty');
   fs.rmSync(dl, { recursive: true });
-  console.log('PASS upload page, furniture option, furniture models dialog, build box, screenshot, recording, map, measure and top view');
+  // finishes (F): standing in a room, change its floor and the wall colour; Save writes both into the plan
+  const room = meta.floors[0].rooms.find((r) => r.floor), [rx0, rx1, ry0, ry1] = room.rects[0];
+  await cdp('Page.navigate', { url: `${base}/web/view.html?job=${job}&pose=${(rx0 + rx1) / 2},${(ry0 + ry1) / 2},0,0,0` });
+  for (let i = 0; i < 300 && !(await ev('!!window.__ready')); i++) await sleep(200);
+  await key('KeyF', 70);
+  await sleep(300);
+  assert.equal(await ev(`!document.getElementById('fin').hidden && !document.getElementById('frow').hidden`), true, 'F should open Finishes with this room\'s floor');
+  const other = Object.keys(meta.finishes).find((n) => n !== room.floor);
+  await ev(`(() => { const s = document.getElementById('ffloor'), w = document.getElementById('fwall');
+    s.value = '${other}'; s.dispatchEvent(new Event('change')); w.value = '#c3cdb4'; w.dispatchEvent(new Event('input'));
+    document.getElementById('fsave').click(); })()`);
+  for (let i = 0; i < 50 && !/Saved/.test(await ev(`document.getElementById('fmsg').textContent`)); i++) await sleep(100);
+  const saved = await (await fetch(`${base}/jobs/${job}/plan.json`)).json();
+  assert.equal(saved.floors[0].rooms[room.i].floor, other, 'Save should put the chosen floor in the plan');
+  assert.equal(saved.wall_color, '#c3cdb4', 'Save should put the wall colour in the plan');
+  // the downloadable website: unzipped and served on its own, the walkthrough must load without this server
+  const zip = await (await fetch(`${base}/api/jobs/${job}/site`, { method: 'POST' })).json();
+  const sd = fs.mkdtempSync(path.join(os.tmpdir(), 'planto3d-site-'));
+  fs.writeFileSync(path.join(sd, 'site.zip'), Buffer.from(await (await fetch(base + zip.url)).arrayBuffer()));
+  spawnSync('python3', ['-m', 'zipfile', '-e', path.join(sd, 'site.zip'), sd]);
+  const sport = 9900 + Math.floor(Math.random() * 90);
+  const web = spawn('python3', ['-m', 'http.server', String(sport), '--bind', '127.0.0.1', '--directory', sd], { stdio: 'ignore' });
+  try {
+    await sleep(800);
+    await cdp('Page.navigate', { url: `http://127.0.0.1:${sport}/` });
+    for (let i = 0; i < 150 && !(await ev('!!window.__ready')); i++) await sleep(200);
+    assert.equal(await ev('!!window.__ready'), true, 'the downloaded website should load the walkthrough');
+  } finally { web.kill(); fs.rmSync(sd, { recursive: true }); }
+  console.log('PASS upload page, furniture option, furniture models dialog, build box, screenshot, recording, map, measure, top view, finishes and website');
 } finally {
   ch.kill();
   if (job) fs.rmSync(new URL(`../jobs/${job}`, import.meta.url), { recursive: true, force: true });   // the test's own upload

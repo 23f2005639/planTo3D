@@ -139,7 +139,8 @@ def export_site(jid):
     with site_lock:
         if not os.path.exists(out) or os.path.getmtime(out) < max(map(os.path.getmtime, srcs)):     # a new build or a new viewer
             meta = json.load(open(os.path.join(d, "meta.json")))
-            house = ["meta.json", "house.glb"] + [os.path.basename(f) for f in (meta.get("lightmaps") or {}).values()]
+            house = (["meta.json", "house.glb"] + [os.path.basename(f) for f in (meta.get("lightmaps") or {}).values()]
+                     + [f["file"] for f in (meta.get("finishes") or {}).values()])
             # view.html with three.js next to it; view.js finds no ?job= and reads the house from ./house/
             page = open(os.path.join(WEB, "view.html")).read().replace('"/three/', '"./three/')
             with zipfile.ZipFile(out + ".part", "w", zipfile.ZIP_DEFLATED) as z:

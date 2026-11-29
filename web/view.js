@@ -53,6 +53,7 @@ if (!baked) {
   sun.position.set(-8, 14, 6);
   scene.add(sun);
 }
+const mats = {};     // material name -> its copies in the scene (the Finishes panel changes them)
 const levels = [];   // level index -> objects (hidden above the current level in top view)
 gltf.scene.traverse((o) => {
   if (!o.isMesh) return;
@@ -75,7 +76,8 @@ gltf.scene.traverse((o) => {
     }
     return new THREE.MeshLambertMaterial(opts);
   };
-  o.material = Array.isArray(o.material) ? o.material.map(conv) : conv(o.material);
+  const keep = (m) => { const c = conv(m); (mats[m.name] ||= []).push(c); return c; };
+  o.material = Array.isArray(o.material) ? o.material.map(keep) : keep(o.material);
   const m = /^bake_level_(\d+)/.exec(root.name) || /_(\d+)$/.exec(root.name);
   if (m && /^(bake_level|glass)/.test(root.name)) (levels[+m[1]] ||= []).push(o);
 });
@@ -92,8 +94,9 @@ function roomAt(lv, x, y) {
 // ---- player
 const p = { ...walk.entrance(meta), z: floors[0].z, yaw: 0, pitch: 0 };
 const keys = {};
-let locked = false, topView = false, measuring = false;
+let locked = false, topView = false, measuring = false, finishing = false;
 addEventListener('keydown', (e) => {
+  if (e.target.closest?.('#fin')) return;      // keys in the Finishes panel's fields are not for walking
   if (tour) { if (!e.repeat) stopTour(); return; }      // any key ends the tour (a held G only repeats)
   keys[e.code] = true;
   if (e.code === 'KeyG' && !e.repeat) startTour();
@@ -102,24 +105,26 @@ addEventListener('keydown', (e) => {
   if (e.code === 'KeyR' && !e.repeat) toggleRec();
   if (e.code === 'KeyM' && !e.repeat) toggleMap();
   if (e.code === 'KeyN' && !e.repeat) setMeasure(!measuring);
+  if (e.code === 'KeyF' && !e.repeat) setFinish(!finishing);
   if (e.code === 'Escape' && measuring) setMeasure(false);
+  if (e.code === 'Escape' && finishing) setFinish(false);
 });
 addEventListener('keyup', (e) => { keys[e.code] = false; });
 addEventListener('blur', () => { for (const k in keys) keys[k] = false; });      // a key let go in another window never sends keyup here
 const canvas = renderer.domElement;
 // back to walking: capture the mouse again, or looking around stays dead with nothing to click
-const capture = () => { if (!matchMedia('(pointer: coarse)').matches) canvas.requestPointerLock()?.catch?.(() => { if (!topView && !measuring) $('overlay').style.display = 'flex'; }); };
+const capture = () => { if (!finishing && !matchMedia('(pointer: coarse)').matches) canvas.requestPointerLock()?.catch?.(() => { if (!topView && !measuring) $('overlay').style.display = 'flex'; }); };
 $('overlay').addEventListener('click', () => {
   if (matchMedia('(pointer: coarse)').matches) { $('overlay').style.display = 'none'; return; }
   canvas.requestPointerLock();
 });
 document.addEventListener('pointerlockchange', () => {
   locked = document.pointerLockElement === canvas;
-  $('overlay').style.display = locked || topView || measuring || tour ? 'none' : 'flex';
+  $('overlay').style.display = locked || topView || measuring || finishing || tour ? 'none' : 'flex';
   if (locked && tour) document.exitPointerLock();      // (a lock asked for by leaving the top view lands late)
 });
 // the browser refused to capture the mouse: show the start screen, whose click captures it
-document.addEventListener('pointerlockerror', () => { if (!topView && !measuring && !tour) $('overlay').style.display = 'flex'; });
+document.addEventListener('pointerlockerror', () => { if (!topView && !measuring && !finishing && !tour) $('overlay').style.display = 'flex'; });
 addEventListener('mousemove', (e) => {
   if (tour || (!locked && !(measuring && !topView && e.buttons))) return;      // measuring frees the mouse: drag to look instead
   p.yaw -= e.movementX * 0.0022;
@@ -317,6 +322,68 @@ function drawMap(lv) {
   }
 }
 
+// ---- finishes (F): another wall colour, or another floor for the room you stand in, tried on at once. The light stays
+// as it was baked for the old finish until the next build; Save puts the choice in the plan for that build.
+const FIN = { marble: 'Marble', wood: 'Wood', tile: 'Tiles', bathtile: 'Bathroom tiles', terracotta: 'Terracotta', concrete: 'Concrete' };
+const WALL0 = '#efe7da';            // edit.js WALL: the build's own white, saved as no wall_color
+const finTex = {}, chosen = { floors: {} };     // floors: '<level>_<room index in the plan>' -> finish
+let finRoom;
+const finLoad = (n) => (finTex[n] ||= texLoader.loadAsync(base + meta.finishes[n].file).then((t) => {
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.flipY = false;                  // as glTF textures
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  return t;
+}));
+$('ffloor').innerHTML = Object.keys(meta.finishes || {}).map((n) => `<option value="${n}">${FIN[n] || n}</option>`).join('');
+$('fwrow').hidden = !mats.wall;
+if (mats.wall) $('fwall').value = '#' + mats.wall[0].color.getHexString();
+$('fsave').parentNode.hidden = site;      // the downloaded website has no server to save to
+function setFinish(on) {
+  finishing = on;
+  $('fin').hidden = !on;
+  $('finbtn').classList.toggle('on', on);
+  finRoom = undefined;
+  if (on) { if (tour) stopTour(); document.exitPointerLock?.(); $('overlay').style.display = 'none'; }
+  else if (!topView && !measuring) capture();
+}
+function finUpdate(lv) {              // the floor row follows you from room to room
+  const r = meta.finishes && floors[lv].rooms.find((q) => q.floor && q.rects.some((c) => walk.inRect(c, p.x, p.y)));
+  const key = r ? `${lv}_${r.i}` : null;
+  if (key === finRoom) return;
+  finRoom = key;
+  $('frow').hidden = !key;
+  if (key) { $('froom').textContent = roomName(r); $('ffloor').value = chosen.floors[key] || r.floor; }
+}
+$('finbtn').onclick = () => setFinish(!finishing);
+$('fwall').oninput = (e) => { chosen.wall = e.target.value; mats.wall?.forEach((m) => m.color.set(chosen.wall)); };
+$('ffloor').onchange = async (e) => {
+  const key = finRoom, n = e.target.value, [lv, i] = key.split('_').map(Number);
+  const built = floors[lv].rooms.find((q) => q.i === i).floor;
+  chosen.floors[key] = n;
+  const t = await finLoad(n);
+  if (chosen.floors[key] !== n) return;           // a quicker later choice won
+  for (const m of mats[`floor_${key}`] || []) {
+    m.map = t.clone();               // its own repeat: the room's UVs count tiles of the finish it was built with
+    m.map.repeat.setScalar(meta.finishes[built].tile / meta.finishes[n].tile);
+    m.needsUpdate = true;
+  }
+};
+$('fsave').onclick = async () => {
+  try {
+    const plan = await fetch(`/jobs/${job}/plan.json`, { cache: 'no-store' }).then((r) => r.json());
+    for (const [key, n] of Object.entries(chosen.floors)) {
+      const [lv, i] = key.split('_').map(Number), z = plan.floors[lv]?.rooms?.[i];
+      if (z?.type !== floors[lv].rooms.find((q) => q.i === i).type) throw new Error('The plan was changed after this build: choose floors on the review page.');
+      z.floor = n;
+    }
+    if (chosen.wall === WALL0) delete plan.wall_color;
+    else if (chosen.wall) plan.wall_color = chosen.wall;
+    const r = await fetch(`/api/jobs/${job}/plan`, { method: 'POST', body: JSON.stringify(plan) }), j = await r.json();
+    if (!r.ok) throw new Error(j.error);
+    $('fmsg').textContent = 'Saved. Build again on the review page to bake the light for it.';
+  } catch (e) { $('fmsg').textContent = e.message || 'Could not save.'; }
+};
+
 // ---- screenshot (P) and video recording (R): the 3D view only, without the buttons and labels
 function save(blob, ext) {
   const a = document.createElement('a');
@@ -499,6 +566,7 @@ renderer.setAnimationLoop(() => {
     const lv = walk.levelOf(meta, p.z);
     $('room').textContent = [floors[lv].name, roomAt(lv, p.x, p.y)].filter(Boolean).join(' · ');
     drawMap(lv);
+    if (finishing) finUpdate(lv);
   } else orbit.update();
   renderer.render(scene, camera);
 });

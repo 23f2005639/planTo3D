@@ -92,6 +92,7 @@ python server.py
 | **Top view** (T) | The house from above, one storey at a time |
 | **Map** (M) | Room names, stairs, where you stand and look; the big map adds each room's size and area |
 | **Measure** (N) | Click or tap two points on the house for the distance in metres and feet-inches (drag to look around meanwhile); works in top view too. The line and label are drawn in the 3D view, so screenshots and recordings show them |
+| **Finishes** (F) | Try another wall colour, or another floor for the room you stand in, straight away in the walkthrough. **Save for the next build** writes it into the plan; the light is baked for the old finish until you build again. Houses built before this feature can change only the wall colour |
 | **Screenshot** (P) | PNG of about 4K size |
 | **Record** (R) | Video of your walk as MP4 (browsers that record WebM are converted on the server; needs ffmpeg) |
 | **Tour** (G) | Walks itself from the entrance through every room and up the stairs, looks around in each, and records it as one video. Any key or click stops it |
