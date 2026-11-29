@@ -524,7 +524,8 @@ $('site').onclick = async () => {         // the walkthrough as a static website
   b.disabled = false;
   b.textContent = 'Website';
 };
-if (site) ['blend', 'site', 'newplan'].forEach((id) => $(id).remove());
+$('qty').onclick = () => open(`/web/quantities.html?job=${job}`);
+if (site) ['blend', 'site', 'qty', 'newplan'].forEach((id) => $(id).remove());
 $('shot').onclick = screenshot;
 $('rec').onclick = toggleRec;
 $('rec').hidden = !REC_TYPE;               // this browser cannot record video

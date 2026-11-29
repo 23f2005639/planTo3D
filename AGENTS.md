@@ -21,6 +21,7 @@ Needs Python 3, Node 18+, Blender 4.2+ and poppler. If Blender is not on `PATH`,
 | `vector.py` | PDF page -> line segments, curves, fills, words (poppler) |
 | `detect.py` | segments -> plan JSON: walls, openings, rooms, stairs, scale. Units: feet, y up |
 | `furnish.py` | plan JSON -> furniture items `{fn, args, kw, box}`. Pure Python, no Blender |
+| `quantities.py` | plan JSON -> areas, paint, tiles, doors, windows, furniture counts. Also holds `FLOOR_MAT` and `opening_heights`, which `gen.py` imports, so the sheet counts what is built |
 | `catalog.py` | furniture that people may replace with their own `.glb` (`assets/custom/<name>.glb`) |
 | `blender/gen.py` | plan JSON -> house (run inside Blender). `CALLS` maps item `fn` to the function that builds it |
 | `blender/lib.py` | materials, box meshes, furniture parts. Feet in, metres out (`F = 0.3048`) |

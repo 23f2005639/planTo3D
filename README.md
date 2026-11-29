@@ -98,6 +98,7 @@ python server.py
 | **Tour** (G) | Walks itself from the entrance through every room and up the stairs, looks around in each, and records it as one video. Any key or click stops it |
 | **Your own furniture** | The Furniture models page shows each item and lets you replace it with your `.glb` model |
 | **Sample plan, delete** | "Try the sample plan" on the home page; every plan in the list has Delete |
+| **Quantities** | A printable sheet from the review page or the walkthrough: floor area per finish, wall paint (less doors and windows), ceiling, toilet wall tiles, a door and window schedule with sizes, and a furniture count. In m² and sq ft |
 | **Blender file** | The house as one `.blend` with every texture packed inside, in a zip |
 | **Website** | The walkthrough as a static website in a zip, to share without this server (see below) |
 | **Furniture models in the review page** | **Change furniture models** opens the furniture page in a window, so you can swap a model and then build |
@@ -164,6 +165,7 @@ sequenceDiagram
 | `GET /api/jobs/{id}` | `{ stage, progress, message, floors, eta_left }`. Stages: `detecting`, `detected`, `queued`, `building`, `done`, `failed` |
 | `GET /jobs/{id}/plan.json` | The detected plan (feet): walls, openings, rooms, stairs per storey |
 | `POST /api/jobs/{id}/plan` | Save an edited plan. `"furnish": false` builds empty rooms. A floor's `items` list (furniture placed on the review page) replaces the rules for that floor |
+| `GET /api/jobs/{id}/quantities` | Areas in sq ft from the saved plan: `{ floors: [{ rooms: [{ name, finish, area, paint, tiles }] }], finishes, paint, ceiling, tiles, openings, furniture }`. `/web/quantities.html?job={id}` shows it as a page |
 | `GET /api/jobs/{id}/furniture` | `{ floors, catalog }`: each floor's furniture items (its own `items`, else the rules' choice) and the items that can be added |
 | `POST /api/jobs/{id}/build` | Body `{ "quality": "draft" \| "high" }`. Builds run one at a time |
 | `POST /api/jobs/{id}/export` | Packs the Blender file. Returns `{ url }` of the zip |
@@ -191,6 +193,7 @@ server.py          web server and build queue (standard library only)
 detect.py          plan PDF -> plan JSON
 vector.py          PDF lines, curves, fills and words (poppler)
 furnish.py         furniture rules (pure Python)
+quantities.py      areas, paint, tiles, doors, windows and furniture counts (pure Python)
 catalog.py         furniture that can be replaced by your own models
 fetch_assets.py    downloads the CC0 textures, models and sky
 blender/           gen.py (build), bake.py (light maps), lib.py (parts), cinema.py (video renderer)
@@ -206,7 +209,7 @@ assets/            downloaded materials (not in git)
 ## Tests
 
 ```bash
-tests/run_all.sh                                   # detector on the sample, server guards, furniture clashes, stair and wall walking
+tests/run_all.sh                                   # detector on the sample, quantities, server guards, furniture clashes, stair and wall walking
 CHROME=/path/to/chromium node tests/test_site.mjs examples/sample_plan.pdf http://127.0.0.1:8080
 ```
 
