@@ -26,7 +26,7 @@ export function levelOf(meta, z) {
 export function blockedAt(meta, lv, x, y) {
   const f = meta.floors[lv];
   if (!f) return false;
-  for (const r of f.colliders) {
+  for (const rs of [f.colliders, f.windows || []]) for (const r of rs) {      // (houses built before windows blocked have no windows)
     const cx = Math.max(r[0], Math.min(x, r[1])), cy = Math.max(r[2], Math.min(y, r[3]));
     if ((x - cx) ** 2 + (y - cy) ** 2 < RADIUS * RADIUS) return true;
   }

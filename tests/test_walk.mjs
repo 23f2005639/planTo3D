@@ -47,6 +47,18 @@ meta.floors.forEach((f, k) => {
   check(Math.abs(p.z - target) < 0.05, `${f.name}: arrived at height ${p.z.toFixed(2)} m (next level ${target.toFixed(2)} m)`);
 });
 
+// windows block: walking straight across the middle of each window, from either side, must stop before its glass
+meta.floors.forEach((f) => (f.windows || []).forEach((r) => {
+  const ax = r[1] - r[0] > r[3] - r[2] ? 'y' : 'x', c = ax === 'y' ? (r[2] + r[3]) / 2 : (r[0] + r[1]) / 2;
+  for (const side of [-1, 1]) {
+    const p = ax === 'y' ? { x: (r[0] + r[1]) / 2, y: c + side, z: f.z } : { x: c + side, y: (r[2] + r[3]) / 2, z: f.z };
+    if (walk.groundNear(meta, p.x, p.y, p.z) === null || walk.blockedAt(meta, walk.levelOf(meta, f.z), p.x, p.y)) continue;
+    goTo(p, ax === 'y' ? p.x : c - side, ax === 'y' ? c - side : p.y);
+    const at = ax === 'y' ? p.y : p.x;
+    check(Math.sign(at - c) === side, `${f.name}: window at ${ax}=${c.toFixed(2)} stopped the walker at ${at.toFixed(2)}`);
+  }
+}));
+
 // walls block: walking straight at the first collider of the ground floor must stop before it
 const w = meta.floors[0].colliders.find((r) => r[1] - r[0] > 2);
 if (w) {

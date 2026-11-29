@@ -91,6 +91,7 @@ python server.py
 | **Move your furniture** | The **Furniture** tool on the review page shows each item: drag to move, turn it 90°, delete it, or add one from the list |
 | **Time estimate** | The build box shows about how long is left, learned from earlier builds on the same machine |
 | **Walkthrough** | W A S D and mouse on desktop, two thumbs on a phone. Starts at the entrance side of the plan |
+| **VR headset** | On a headset (Meta Quest and others with WebXR) the **VR** button shows up: the left stick walks where you look, the right stick turns in 30° steps, and your real height and head moves are used. Same walls and stairs as on screen. The browser allows VR only on `https://` pages or `localhost`: put the **Website** zip on any https host, or on a Quest over USB run `adb reverse tcp:8080 tcp:8080` and open `http://localhost:8080` |
 | **Top view** (T) | The house from above, one storey at a time |
 | **Map** (M) | Room names, stairs, where you stand and look; the big map adds each room's size and area |
 | **Measure** (N) | Click or tap two points on the house for the distance in metres and feet-inches (drag to look around meanwhile); works in top view too. The line and label are drawn in the 3D view, so screenshots and recordings show them |
@@ -155,7 +156,7 @@ sequenceDiagram
 
 ```html
 <iframe src="https://your-planto3d-host/web/view.html?job=JOB_ID&embed"
-        style="width:100%;aspect-ratio:16/9;border:0" allow="fullscreen"></iframe>
+        style="width:100%;aspect-ratio:16/9;border:0" allow="fullscreen; xr-spatial-tracking"></iframe>
 ```
 
 [`examples/embed.html`](examples/embed.html) is a complete working page: upload, build, show.
@@ -228,6 +229,7 @@ GitHub Actions runs `tests/run_all.sh` on every push to `main` and every pull re
 ## Limits
 
 - **Vector PDFs only.** Scans, photos and images are refused.
+- **VR** was tested with a simulated headset in Chromium, not on real hardware yet.
 - **Axis-aligned walls.** Slanted and curved walls are not detected; draw them on the review page.
 - **Labels in English**, sizes in feet and inches. Without size labels the scale is a guess and must be set on the review page.
 - **Wall groups.** If the drawing's walls fall into groups whose outlines do not overlap, the detector reads them as separate plans and can drop a part of the house.

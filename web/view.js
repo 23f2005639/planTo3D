@@ -384,6 +384,45 @@ $('fsave').onclick = async () => {
   } catch (e) { $('fmsg').textContent = e.message || 'Could not save.'; }
 };
 
+// ---- VR (WebXR): on a headset the left stick walks where you look, the right stick turns in steps. The camera rides
+// on a rig standing at your feet (same walls and stairs as on screen); the headset adds your real height and head moves.
+renderer.xr.enabled = true;
+const rig = new THREE.Group();
+scene.add(rig);
+let vrTurn = 0;                      // the right stick must come back to the middle before the next step
+renderer.xr.addEventListener('sessionstart', () => {
+  if (tour) stopTour();
+  if (topView) toggleTop();
+  if (measuring) setMeasure(false);
+  if (finishing) setFinish(false);
+  rig.add(camera);
+  $('vr').textContent = 'Exit VR';
+});
+renderer.xr.addEventListener('sessionend', () => { rig.remove(camera); $('vr').textContent = 'VR'; });
+navigator.xr?.isSessionSupported('immersive-vr').then((ok) => { $('vr').hidden = !ok; }, () => {});
+$('vr').onclick = async () => {
+  const s = renderer.xr.getSession();
+  if (s) return s.end();
+  try {
+    await renderer.xr.setSession(await navigator.xr.requestSession('immersive-vr', { optionalFeatures: ['local-floor'] }));
+  } catch (e) { alert(`Could not start VR: ${e.message}`); }
+};
+function vrStep(dt) {
+  for (const src of renderer.xr.getSession().inputSources) {
+    const a = src.gamepad?.axes;
+    if (!a || a.length < 4) continue;
+    const [x, y] = [a[2], a[3]];     // thumbstick (xr-standard mapping)
+    if (src.handedness === 'right') {
+      if (Math.abs(x) < 0.3) vrTurn = 0;
+      else if (!vrTurn) { vrTurn = Math.sign(x); p.yaw -= vrTurn * Math.PI / 6; }
+    } else if (Math.hypot(x, y) > 0.15) {
+      const d = camera.getWorldDirection(new THREE.Vector3());     // the headset pose on the rig (the XR camera itself lacks the rig turn here)
+      const n = Math.hypot(d.x, d.z) || 1, fx = d.x / n, fy = -d.z / n, k = WALK * dt;     // where you look, flat (plan axes)
+      walk.move(meta, p, (fx * -y + fy * x) * k, (fy * -y - fx * x) * k);                    // stick up = forward, right = step right
+    }
+  }
+}
+
 // ---- screenshot (P) and video recording (R): the 3D view only, without the buttons and labels
 function save(blob, ext) {
   const a = document.createElement('a');
@@ -436,6 +475,7 @@ function toggleRec() {
 const LOOK = 5;           // seconds of looking around in each room
 let tour = null, route = null;
 function startTour() {
+  if (renderer.xr.isPresenting) return;   // a camera turned for you in a headset makes people sick
   if (measuring) setMeasure(false);      // the tape would be filmed
   if (topView) toggleTop();
   route ||= walk.tourRoute(meta);         // it depends on the house only
@@ -537,6 +577,8 @@ renderer.setAnimationLoop(() => {
   const raw = clock.getDelta(), dt = Math.min(raw, 0.05);
   frames++; fpsT += raw;
   if (fpsT > 0.5) { $('fps').textContent = `${Math.round(frames / fpsT)} fps`; frames = 0; fpsT = 0; }
+  const vr = renderer.xr.isPresenting;
+  if (vr) vrStep(dt);
   if (!topView && tour) tourStep(dt);
   if (!topView && !tour) {
     const sp = (keys.ShiftLeft || keys.ShiftRight ? RUN : WALK) * dt;
@@ -557,7 +599,10 @@ renderer.setAnimationLoop(() => {
       walk.move(meta, p, dx, dy);
     }
   }
-  if (!topView) {
+  if (vr) {
+    rig.position.copy(W(p.x, p.y, p.z));
+    rig.rotation.y = p.yaw;
+  } else if (!topView) {
     const [cx, cy] = tour?.cam || [p.x, p.y];
     camera.position.copy(W(cx, cy, p.z + meta.eye));
     camera.rotation.set(0, 0, 0);
