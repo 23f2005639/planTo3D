@@ -1,0 +1,23 @@
+# The tests that need no Blender: detector and quantities on the sample, server guards, furniture clashes.
+# The browser test (tests/test_site.mjs) builds a house in Blender, so it is run by hand.
+name: tests
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read          # the tests only read the code
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: sudo apt-get update && sudo apt-get install -y poppler-utils
+      - run: npm ci                                # three.js:: the server test checks the website zip carries it
+      - run: tests/run_all.sh

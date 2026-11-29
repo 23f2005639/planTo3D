@@ -1,5 +1,7 @@
 # PlanTo3D
 
+[![tests](https://github.com/23f2005639/planTo3D/actions/workflows/tests.yml/badge.svg)](https://github.com/23f2005639/planTo3D/actions/workflows/tests.yml)
+
 **Floor plan PDF in. Furnished, walkable 3D house out.** No AI model and no LLM: every step is geometry, rules and Blender.
 
 <a href="docs/demo.mp4"><img src="docs/demo.gif" alt="Walking through the house built from the sample plan" width="100%"></a>
@@ -212,6 +214,8 @@ assets/            downloaded materials (not in git)
 tests/run_all.sh                                   # detector on the sample, quantities, server guards, furniture clashes, stair and wall walking
 CHROME=/path/to/chromium node tests/test_site.mjs examples/sample_plan.pdf http://127.0.0.1:8080
 ```
+
+GitHub Actions runs `tests/run_all.sh` on every push to `main` and every pull request (`.github/workflows/tests.yml`); it has no Blender, so run `test_site.mjs` yourself after changes to `web/`, `server.py` or `blender/`.
 
 `test_site.mjs` drives a real headless browser against a running server (about 2 min, one draft build): upload page, Furniture box, build box, screenshot, recording, map and top view. `tests/test_detect.py` scores the detector on the private drawings and is skipped unless `PLANTO3D_FIXTURES` points at them.
 
