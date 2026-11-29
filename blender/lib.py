@@ -117,6 +117,8 @@ def mat(name, color=(0.8, 0.8, 0.8), rough=0.5, metal=0.0, tex=None, tile=1.0, a
         p.inputs["Emission Color"].default_value = (*color, 1)
         p.inputs["Emission Strength"].default_value = emit
     m["tile"] = tile
+    if tex:
+        m["tex"] = tex
     MATS[name] = m
     return m
 

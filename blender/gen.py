@@ -1,7 +1,7 @@
 """plan JSON -> furnished 3D house -> baked lighting -> web model (house.glb + lightmaps + meta.json).
 Run: blender -b --factory-startup -P planto3d/blender/gen.py -- plan.json OUTDIR [--quality draft|high] [--no-bake]
 Progress lines: 'PROGRESS <0-100> <message>' on stdout (read by the server)."""
-import json, math, os, sys, time
+import json, math, os, shutil, sys, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [HERE, os.path.join(HERE, "..")]
@@ -46,6 +46,7 @@ FLOOR_MAT = dict(dress="wood", bedroom="wood", toilet="bathtile", kitchen="marbl
                  garden="turf", open="pebbles", parking="pavers", yard="pavers", stair="stair", room="tile",
                  duct="concrete")
 OPEN_SKY = {"open", "garden", "yard"}      # no slab above these
+FINISHES = ("marble", "wood", "tile", "bathtile", "terracotta", "concrete")     # as server.py FINISHES: the walkthrough can swap these
 wall_hex = plan.get("wall_color")          # "#rrggbb" picked on the review page (sRGB); absent = lib's warm white
 if wall_hex:                               # Blender colour values are linear: undo the sRGB curve
     MATS["wall"].node_tree.nodes["Principled BSDF"].inputs["Base Color"].default_value = (*[
@@ -484,13 +485,16 @@ for k, f in enumerate(floors):
             frames += [(x0, x1, y0, y0 + t, 0, 7, "teak"), (x0, x1, y1 - t, y1, 0, 7, "teak"), (x0, x1, y0, y1, 7 - t, 7, "teak")]
     mesh_from_boxes(f"door_frames_{k}", frames, bevel=0.004)
     # floors per zone (none over the stairwell coming up from below)
-    fl = {}
+    fl = []
     well = [(*stair_box_prev, -9, 99)] if stair_box_prev else []
-    for zn in f["rooms"]:
+    for i, zn in enumerate(f["rooms"]):
         m = zn.get("floor") or FLOOR_MAT.get(zn["type"], "tile")       # a finish chosen on the review page wins
-        fl.setdefault(m, []).extend((*b[:4], -0.02, 0.0, m) for r in zn["rects"] for b in subtract_all([(*r, -0.02, 0.0)], well))
-    for m, bs in fl.items():
-        mesh_from_boxes(f"floor_{k}_{m}", bs)
+        if m in FINISHES:      # the room's own copy, so the walkthrough can change this floor alone (it finds it by name)
+            MATS[f"floor_{k}_{i}"] = MATS[m].copy()
+            MATS[f"floor_{k}_{i}"].name = f"floor_{k}_{i}"
+            MATS[f"floor_{k}_{i}"]["finish"], m = m, f"floor_{k}_{i}"
+        fl += [(*b[:4], -0.02, 0.0, m) for r in zn["rects"] for b in subtract_all([(*r, -0.02, 0.0)], well)]
+    mesh_from_boxes(f"floor_{k}", fl)
     # wall tiles to 7 ft in toilets
     # (the room's cells stop a little short of the wall face, so door holes are widened across for the tiles,
     # and edges shared by two slices of the same room are not walls)
@@ -553,8 +557,9 @@ for k, f in enumerate(floors):
         name=f.get("name", f"Floor {k}"), z=round(z * F_, 3), height=round(H * F_, 3),
         colliders=[m(b) for b in subtract_all([(*w[:4], 0, 1) for w in f["walls"]],
                                               [(c[0], c[1], c[2], c[3], 0, 1) for c in cuts if c[4] < 1])],
-        rooms=[dict(label=zn.get("label") or zn["type"].title(), type=zn["type"], rects=[m(r) for r in zn["rects"]])
-               for zn in f["rooms"] if zn["type"] not in ("duct",)],
+        rooms=[dict(label=zn.get("label") or zn["type"].title(), type=zn["type"], rects=[m(r) for r in zn["rects"]], i=i,
+                    **({"floor": MATS[f"floor_{k}_{i}"]["finish"]} if f"floor_{k}_{i}" in MATS else {}))
+               for i, zn in enumerate(f["rooms"]) if zn["type"] not in ("duct",)],
         stairs=[dict(s, rect=m(s["rect"]), z0=round((z + s["z0"]) * F_, 3), z1=round((z + s["z1"]) * F_, 3),
                      **({"start": round(s["start"] * F_, 3)} if "start" in s else {})) for s in smeta],
     ))
@@ -630,8 +635,14 @@ import bake  # noqa: E402
 groups = {f"level_{k}": objs for k, objs in by_floor.items()}
 groups["site"] = site
 res = bake.bake_and_export(groups, unbaked=trees, out=JOB, quality=QUALITY, do_bake=BAKE, progress=progress)
+# the floor textures the walkthrough's Finishes panel can lay (tile = metres per repeat, as the UVs were made)
+os.makedirs(os.path.join(JOB, "finishes"), exist_ok=True)
+finishes = {}
+for n in FINISHES:
+    shutil.copy(os.path.join(ASSETS, "textures", MATS[n]["tex"], "diff.jpg"), os.path.join(JOB, "finishes", n + ".jpg"))
+    finishes[n] = dict(file=f"finishes/{n}.jpg", tile=MATS[n]["tile"])
 meta = dict(version=1, floors=META_FLOORS, roof_z=round(top * lib.F, 3), eye=1.6,
-            bounds=[round(v * lib.F, 3) for v in (X0, X1, Y0, Y1)], **res)
+            bounds=[round(v * lib.F, 3) for v in (X0, X1, Y0, Y1)], finishes=finishes, **res)
 with open(os.path.join(JOB, "meta.json"), "w") as fh:
     json.dump(meta, fh)
 progress(100, "done")
