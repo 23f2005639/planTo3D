@@ -531,6 +531,7 @@ for k, f in enumerate(floors):
         name=f.get("name", f"Floor {k}"), z=round(z * F_, 3), height=round(H * F_, 3),
         colliders=[m(b) for b in subtract_all([(*w[:4], 0, 1) for w in f["walls"]],
                                               [(c[0], c[1], c[2], c[3], 0, 1) for c in cuts if c[4] < 1])],
+        windows=[m(c) for c in cuts if c[4] >= 1],     # gaps between the walls too, but with glass: they block like walls
         rooms=[dict(label=zn.get("label") or zn["type"].title(), type=zn["type"], rects=[m(r) for r in zn["rects"]], i=i,
                     **({"floor": MATS[f"floor_{k}_{i}"]["finish"]} if f"floor_{k}_{i}" in MATS else {}))
                for i, zn in enumerate(f["rooms"]) if zn["type"] not in ("duct",)],

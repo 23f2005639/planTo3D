@@ -13,7 +13,7 @@
 </style>
 <h1>Your site + PlanTo3D</h1>
 <p><input type="file" id="file" accept="application/pdf"> <span id="state">Choose a CAD-exported plan PDF (try sample_plan.pdf).</span></p>
-<iframe id="tour" hidden allow="fullscreen" title="3D walkthrough"></iframe>
+<iframe id="tour" hidden allow="fullscreen; xr-spatial-tracking" title="3D walkthrough"></iframe>
 <script>
 const SERVER = 'http://127.0.0.1:8080';                       // where PlanTo3D runs
 const say = (t) => { document.getElementById('state').textContent = t; };
