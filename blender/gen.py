@@ -16,7 +16,7 @@ from lib import *  # noqa: E402,F401
 import lib  # noqa: E402
 import furnish  # noqa: E402
 from quantities import FLOOR_MAT, TILE_H, opening_heights, zone_at  # noqa: E402  (shared with the quantities sheet)
-from catalog import CATALOG  # noqa: E402
+import themes  # noqa: E402
 from mathutils import Vector  # noqa: E402
 
 
@@ -30,6 +30,7 @@ FFH = H + SLAB
 lib.WALL_H = H
 floors = plan["floors"]
 NF = len(floors)
+T = themes.load(plan.get("theme"))       # furniture, decor, colours and floors of the interior theme
 progress(2, "building walls")
 
 mat("tile", tex="large_floor_tiles_02", tile=1.5)
@@ -43,11 +44,16 @@ mat("exterior", (0.93, 0.91, 0.87), 0.9, tex="white_plaster_02", tile=2.5, albed
 mat("cushion", rough=0.95, tex="caban", tile=0.5, tint=(0.55, 0.45, 0.35))
 
 OPEN_SKY = {"open", "garden", "yard"}      # no slab above these
-FINISHES = ("marble", "wood", "tile", "bathtile", "terracotta", "concrete")     # as server.py FINISHES: the walkthrough can swap these
-wall_hex = plan.get("wall_color")          # "#rrggbb" picked on the review page (sRGB); absent = lib's warm white
-if wall_hex:                               # Blender colour values are linear: undo the sRGB curve
-    MATS["wall"].node_tree.nodes["Principled BSDF"].inputs["Base Color"].default_value = (*[
-        v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4 for v in (int(wall_hex[i:i + 2], 16) / 255 for i in (1, 3, 5))], 1)
+FINISHES = themes.FINISHES                 # the walkthrough can swap these
+
+
+def linear(hexc):                          # "#rrggbb" (sRGB) -> Blender's linear colour values
+    return tuple(v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4 for v in (int(hexc[i:i + 2], 16) / 255 for i in (1, 3, 5)))
+
+
+wall_hex = plan.get("wall_color") or T["wall"]     # picked on the review page, else the theme's; absent = lib's warm white
+if wall_hex:
+    MATS["wall"].node_tree.nodes["Principled BSDF"].inputs["Base Color"].default_value = (*linear(wall_hex), 1)
 
 
 # ------------------------------------------------------------------ helpers
@@ -186,16 +192,38 @@ def stair_parts(f, rise):
 def nightstand(x, y, rot):
     group("nightstand", [(-0.75, 0.75, -0.7, 0.7, 0.2, 2.0, "teak"), (-0.7, 0.7, -0.75, -0.7, 1.15, 1.95, "laminate_w"),
                          (-0.2, 0.2, -0.82, -0.75, 1.5, 1.6, "brass")], x, y, rot, bevel=0.02)
-    r = item("table_lamp", x, y, rot, z=2.0)
+    table_lamp(x, y, rot, 2.0)
+
+
+def table_lamp(x, y, rot, z):
+    r = item("table_lamp", x, y, rot, z=z)
     p_cyl(r, "lamp_base", 0.18, 0.12, 0.7, "ceramic")
     p_cyl(r, "lamp_shade", 0.45, 0.3, 0.6, "curtain", (0, 0, 0.7), solid=0.01)
     done(r, collide=False)
 
 
-def sofa(x, y, rot, w=7.0):
-    """velvet sofa: rounded arms and back, loose seat and back cushions, throw pillows, brass feet"""
+def sofa(x, y, rot, w=7.0, style="contemporary"):
+    """velvet sofa: rounded arms and back, loose seat and back cushions, throw pillows, brass feet.
+    style low: a low, square linen sofa on slim oak legs"""
     hw = w / 2
     r = item("sofa", x, y, rot)
+    if style == "low":
+        for sx in (-1, 1):
+            for sy in (-1, 1):
+                p_box(r, "sofa_leg", 0.12, 0.12, 0.4, "teak", (sx * (hw - 0.3), sy * 1.15, 0), bevel=0.01)
+        p_soft(r, "sofa_base", w, 3.0, 0.5, "linen_sofa", (0, 0, 0.4), r=0.06)
+        for s_ in (-1, 1):
+            p_soft(r, "sofa_arm", 0.45, 3.0, 1.15, "linen_sofa", (s_ * (hw - 0.22), 0, 0.4), r=0.08)
+        p_soft(r, "sofa_back", w - 0.9, 0.5, 1.6, "linen_sofa", (0, 1.25, 0.4), r=0.08)
+        n = max(2, round((w - 0.9) / 2.6))
+        cw = (w - 0.9) / n
+        for i in range(n):
+            cx = -hw + 0.45 + cw * (i + 0.5)
+            p_soft(r, "seat_cushion", cw - 0.03, 2.45, 0.42, "linen_sofa", (cx, -0.2, 0.9), r=0.1)
+            p_soft(r, "back_cushion", cw - 0.05, 0.5, 1.2, "linen_sofa", (cx, 0.78, 1.25), (-8, 0, 0), r=0.14)
+        for s_, m in ((-1, "boucle"), (1, "jacquard")):
+            p_soft(r, "throw_pillow", 1.25, 0.35, 1.25, m, (s_ * (hw - 1.3), 0.35, 1.38), (-18, 0, -s_ * 10), r=0.2)
+        return done(r)
     for sx in (-1, 1):
         for sy in (-1, 1):
             p_cyl(r, "sofa_foot", 0.08, 0.05, 0.35, "brass", (sx * (hw - 0.35), sy * 1.2, 0), segs=16)
@@ -214,9 +242,22 @@ def sofa(x, y, rot, w=7.0):
     return done(r)
 
 
-def coffee_table(x, y, rot):
-    """tea table: oval white marble top on a walnut base with a shelf; books and a bowl on top"""
+def coffee_table(x, y, rot, style="contemporary"):
+    """tea table: oval white marble top on a walnut base with a shelf; books and a bowl on top.
+    style plank: a chunky reclaimed-plank table with a slatted shelf"""
     r = item("coffee_table", x, y, rot)
+    if style == "plank":
+        for k in range(3):
+            p_box(r, "plank_top", 3.6, 0.64, 0.16, "raw_planks", (0, -0.66 + 0.66 * k, 1.29), bevel=0.02)
+        for sx in (-1, 1):
+            for sy in (-1, 1):
+                p_box(r, "plank_leg", 0.3, 0.3, 1.29, "raw_planks", (sx * 1.5, sy * 0.68, 0), bevel=0.02)
+            p_box(r, "plank_rail", 0.22, 1.6, 0.18, "raw_planks", (sx * 1.5, 0, 0.35), bevel=0.01)
+        for k in range(4):
+            p_box(r, "plank_shelf", 2.8, 0.34, 0.08, "raw_planks", (0, -0.6 + 0.4 * k, 0.45), bevel=0.01)
+        p_box(r, "book", 0.9, 0.65, 0.1, "blue_accent", (-0.8, 0.05, 1.45), (0, 0, 8), bevel=0.01)
+        p_bowl(r, "bowl", 0.4, 0.25, "ceramic", (0.7, 0.0, 1.7))
+        return done(r)
     p_cyl(r, "table_top", 1.0, 1.0, 0.1, "marble_top", (0, 0, 1.35), sx=1.8, segs=64, bevel=0.03, seg=2)
     p_cyl(r, "table_apron", 0.92, 0.92, 0.18, "teak", (0, 0, 1.17), sx=1.82, segs=64)
     p_cyl(r, "table_shelf", 0.85, 0.85, 0.08, "teak", (0, 0, 0.35), sx=1.8, segs=64)
@@ -237,19 +278,66 @@ def tv_unit(x, y, rot):
     tv(x - 0.5 * math.sin(r), y + 0.5 * math.cos(r), rot, z=3.4)
 
 
-def dining_set(x, y, rot, w=6.0, d=3.2, seats=6):
+def dining_set(x, y, rot, w=6.0, d=3.2, seats=6, style="contemporary", table=None, chairs=None):
+    """table (style oak: slim top on tapered legs; classic: walnut with an apron and turned legs; table: a model
+    piece fitted to w x d) and seats/2 chairs a side (chairs: the theme's chair piece)"""
     hw, hd = w / 2, d / 2
-    group("dining_table", [(-hw, hw, -hd, hd, 2.35, 2.5, "teak"),
-                           *[(sx * (hw - 0.4) - 0.12, sx * (hw - 0.4) + 0.12, sy * (hd - 0.4) - 0.12, sy * (hd - 0.4) + 0.12, 0, 2.35, "teak")
-                             for sx in (-1, 1) for sy in (-1, 1)]], x, y, rot, bevel=0.02)
+    a = math.radians(rot)
+    if table:
+        place_piece(table, (x - (hw if rot % 180 == 0 else hd), x + (hw if rot % 180 == 0 else hd),
+                            y - (hd if rot % 180 == 0 else hw), y + (hd if rot % 180 == 0 else hw)), rot, "dining_set")
+    elif style == "oak":
+        r = item("dining_table", x, y, rot)
+        p_box(r, "table_top", w, d, 0.12, "teak", (0, 0, 2.4), bevel=0.03)
+        for sx in (-1, 1):
+            for sy in (-1, 1):
+                p_cyl(r, "table_leg", 0.06, 0.1, 2.4, "teak", (sx * (hw - 0.45), sy * (hd - 0.35), 0), segs=20)
+        done(r)
+    elif style == "classic":
+        r = item("dining_table", x, y, rot)
+        p_box(r, "table_top", w, d, 0.16, "teak", (0, 0, 2.36), bevel=0.04)
+        p_box(r, "table_apron", w - 0.5, d - 0.5, 0.35, "teak", (0, 0, 2.01), bevel=0.02)
+        for sx in (-1, 1):
+            for sy in (-1, 1):                   # turned legs: a vase on a column on a foot
+                lx, ly = sx * (hw - 0.4), sy * (hd - 0.4)
+                p_cyl(r, "leg_foot", 0.13, 0.1, 0.25, "teak", (lx, ly, 0), segs=24)
+                p_cyl(r, "leg_vase", 0.1, 0.19, 0.55, "teak", (lx, ly, 0.25), segs=24)
+                p_cyl(r, "leg_vase", 0.19, 0.08, 0.5, "teak", (lx, ly, 0.8), segs=24)
+                p_cyl(r, "leg_column", 0.08, 0.1, 0.71, "teak", (lx, ly, 1.3), segs=24)
+                p_box(r, "leg_block", 0.28, 0.28, 0.35, "teak", (lx, ly, 2.01), bevel=0.02)
+        done(r)
+    else:
+        group("dining_table", [(-hw, hw, -hd, hd, 2.35, 2.5, "teak"),
+                               *[(sx * (hw - 0.4) - 0.12, sx * (hw - 0.4) + 0.12, sy * (hd - 0.4) - 0.12, sy * (hd - 0.4) + 0.12, 0, 2.35, "teak")
+                                 for sx in (-1, 1) for sy in (-1, 1)]], x, y, rot, bevel=0.02)
+    cw, cd = (themes.LIBRARY[chairs][1:3] if chairs in themes.LIBRARY else (1.6, 1.7))
     per = seats // 2
     for side in (-1, 1):
         for i in range(per):
             cx = -hw + w * (i + 0.5) / per
-            cy = side * (hd + 0.6)
-            a = math.radians(rot)
+            cy = side * (hd + (cd / 2 - 0.25 if chairs in themes.LIBRARY or chairs == "upload" else 0.6))
             wx, wy = x + cx * math.cos(a) - cy * math.sin(a), y + cx * math.sin(a) + cy * math.cos(a)
-            chair(wx, wy, rot + (180 if side < 0 else 0))      # backrest on the side away from the table
+            crot = rot + (180 if side < 0 else 0)          # backrest on the side away from the table
+            if chairs in themes.LIBRARY or chairs == "upload":
+                place_piece(chairs, (wx - cw / 2, wx + cw / 2, wy - cd / 2, wy + cd / 2) if crot % 180 == 0 else
+                            (wx - cd / 2, wx + cd / 2, wy - cw / 2, wy + cw / 2), crot, "dining_chair")
+            elif chairs == "@plain":
+                plain_chair(wx, wy, crot)
+            else:
+                chair(wx, wy, crot)
+
+
+def plain_chair(x, y, rot):
+    """oak frame, linen seat pad, a gently curved two-rail back (front faces -y at rot 0, back on +y)"""
+    r = item("chair", x, y, rot)
+    for sx in (-1, 1):
+        p_cyl(r, "chair_leg", 0.05, 0.065, 1.45, "teak", (sx * 0.62, -0.6, 0), segs=16)
+        p_box(r, "chair_back_leg", 0.12, 0.12, 2.95, "teak", (sx * 0.62, 0.62, 0), (-6, 0, 0), bevel=0.02)
+    p_box(r, "chair_seat", 1.5, 1.5, 0.12, "teak", (0, 0, 1.45), bevel=0.03)
+    p_soft(r, "chair_pad", 1.38, 1.38, 0.14, "linen_sofa", (0, -0.02, 1.57), r=0.05)
+    for z in (2.2, 2.65):
+        p_box(r, "chair_rail", 1.36, 0.08, 0.22, "teak", (0, 0.7, z), bevel=0.02)
+    return done(r, collide=False)
 
 
 def chair(x, y, rot):
@@ -329,43 +417,99 @@ def model(name, x, y, rot=0, z=0.0, scale=1.0):
     place(name, x, y, rot, z=z, scale=scale, collide=False)
 
 
-def custom(it):
-    """the person's own model (assets/custom/<fn>.glb) in place of a built-in item, fitted to the item's footprint"""
-    path = os.path.join(ASSETS, "custom", it["fn"] + ".glb")
-    x0, x1, y0, y1 = it.get("box") or (0, 0, 0, 0)
-    if it["fn"] not in CATALOG or not os.path.exists(path) or x1 - x0 < 0.1 or y1 - y0 < 0.1:
-        return False
-    before = set(bpy.data.objects)
-    try:
-        bpy.ops.import_scene.gltf(filepath=path)    # shortcut: imported once per item, fine for a house; cache if plans grow huge
-    except RuntimeError as e:                        # a broken file: the built-in item stands in for it
-        print("CUSTOM MODEL FAILED", it["fn"], e, flush=True)
-        for o in set(bpy.data.objects) - before:
-            bpy.data.objects.remove(o)
-        return False
-    new = [o for o in bpy.data.objects if o not in before]
-    bpy.context.view_layer.update()
-    pts = [o.matrix_world @ Vector(c) for o in new if o.type == "MESH" for c in o.bound_box]
-    if not pts:
-        return False
-    lo = Vector([min(p[i] for p in pts) for i in range(3)])
-    hi = Vector([max(p[i] for p in pts) for i in range(3)])
-    rot = it["args"][2]
-    bw, bd = ((y1 - y0), (x1 - x0)) if round(rot) % 180 == 90 else ((x1 - x0), (y1 - y0))
-    s = min(bw * lib.F / max(hi.x - lo.x, 1e-6), bd * lib.F / max(hi.y - lo.y, 1e-6))
-    root = bpy.data.objects.new(f"custom_{it['fn']}", None)
+UPLOADS, BOUNDS = {}, {}
+
+
+def protos(piece, slot):
+    """the template objects of a theme piece (imported once, then copied per use: glTF instancing), or None"""
+    if piece in themes.LIBRARY:
+        return lib.load_model(piece)
+    key = themes.upload_path(T["id"], slot)
+    if key not in UPLOADS:
+        before = set(bpy.data.objects)
+        try:
+            bpy.ops.import_scene.gltf(filepath=key)
+        except RuntimeError as e:                    # a broken file: the built-in piece stands in for it
+            print("UPLOADED MODEL FAILED", slot, e, flush=True)
+        new = [o for o in bpy.data.objects if o not in before]
+        for o in new:
+            for c in list(o.users_collection):
+                c.objects.unlink(o)
+            for m in {sl.material for sl in o.material_slots if sl.material and sl.material.use_nodes} if o.type == "MESH" else ():
+                lib.glass_from_transmission(m)
+        UPLOADS[key] = new if any(o.type == "MESH" for o in new) else None
+    return UPLOADS[key]
+
+
+def place_piece(piece, box, rot, slot, z=0.0):
+    """a model piece fitted into box (feet; its front facing the way rot says), standing z ft above the floor.
+    -> its height in feet as placed, or None if there is no model to place"""
+    objs = protos(piece, slot)
+    if not objs:
+        return None
+    if id(objs) not in BOUNDS:
+        bpy.context.view_layer.update()
+        pts = [o.matrix_world @ Vector(c) for o in objs if o.type == "MESH" for c in o.bound_box]
+        BOUNDS[id(objs)] = (Vector([min(p[i] for p in pts) for i in range(3)]), Vector([max(p[i] for p in pts) for i in range(3)]))
+    lo, hi = BOUNDS[id(objs)]
+    turn = themes.LIBRARY[piece][4] if piece in themes.LIBRARY else 0
+    mw, md = (hi.y - lo.y, hi.x - lo.x) if turn % 180 == 90 else (hi.x - lo.x, hi.y - lo.y)
+    x0, x1, y0, y1 = box
+    bw, bd = (y1 - y0, x1 - x0) if round(rot) % 180 == 90 else (x1 - x0, y1 - y0)
+    s = min(bw * lib.F / max(mw, 1e-6), bd * lib.F / max(md, 1e-6))
+    root = bpy.data.objects.new(f"{slot}_{piece}", None)
     collection("furniture").objects.link(root)
-    for o in new:
-        for c in list(o.users_collection):
-            c.objects.unlink(o)
-        collection("furniture").objects.link(o)
-        if o.parent is None:
-            o.location -= Vector(((lo.x + hi.x) / 2, (lo.y + hi.y) / 2, lo.z))     # centred, standing on the floor
-            o.parent = root
+    copies = {}
+    for o in objs:
+        c = o.copy()                                 # shares the mesh
+        copies[o] = c
+        collection("furniture").objects.link(c)
+    for o, c in copies.items():
+        if o.parent in copies:
+            c.parent = copies[o.parent]
+        else:
+            c.parent = root
+            c.location = o.location - Vector(((lo.x + hi.x) / 2, (lo.y + hi.y) / 2, lo.z))   # centred, standing on z
     root.scale = (s, s, s)
-    root.rotation_euler = (0, 0, math.radians(rot))
-    root.location = ((x0 + x1) / 2 * lib.F, (y0 + y1) / 2 * lib.F, lib.LEVEL * lib.F)
-    return True
+    root.rotation_euler = (0, 0, math.radians(rot + turn))
+    root.location = ((x0 + x1) / 2 * lib.F, (y0 + y1) / 2 * lib.F, (lib.LEVEL + z) * lib.F)
+    return (hi.z - lo.z) * s / lib.F
+
+
+def build(it):
+    """one furniture item in the theme's piece for its slot: a model fitted to the item's box, or a built-in piece"""
+    kw = dict(it["kw"])
+    fn, piece = it["fn"], kw.pop("piece", None) or T["slots"].get(it["fn"])
+    x, y, rot = it["args"][:3] if len(it["args"]) >= 3 else (0, 0, 0)
+    if fn == "dining_set":
+        chairs = T["slots"]["dining_chair"]
+        if piece in themes.LIBRARY or piece == "upload":
+            return dining_set(*it["args"], **{k: v for k, v in kw.items() if k in ("w", "d", "seats")}, table=piece, chairs=chairs)
+        return dining_set(*it["args"], **kw, chairs=chairs, **({"style": piece[1:]} if piece and piece != "@contemporary" else {}))
+    if piece in themes.LIBRARY or piece == "upload":
+        h = place_piece(piece, it["box"], rot, fn, z=kw.get("z", 0.0))
+        if h is not None:
+            if fn == "nightstand":
+                table_lamp(x, y, rot, h)
+            if fn == "tv_unit" and T["tv"]:              # the TV on top, against the wall behind the unit
+                b, r = it["box"], math.radians(rot)
+                back = ((b[3] - b[2]) if round(rot) % 180 == 0 else (b[1] - b[0])) / 2
+                tv(x - (back - 0.2) * math.sin(r), y + (back - 0.2) * math.cos(r), rot, z=h + 0.4)
+            return
+        piece = None                                     # (an upload that failed: the built-in piece)
+    if fn not in CALLS:                                  # decor of a theme no longer chosen
+        return
+    if piece and piece.startswith("@") and piece != "@contemporary" and fn in STYLED:
+        kw["style"] = piece[1:]
+    kw.pop("z", None)
+    CALLS[fn](*it["args"], **kw)
+
+
+def hang_light(piece, cx, cy):
+    """a theme's ceiling light over (cx, cy): hung from the ceiling, its bottom no lower than 7.2 ft"""
+    w, d, h = themes.LIBRARY[piece][1:4] if piece in themes.LIBRARY else (2.0, 2.0, 2.5)
+    s = min(1.0, max(0.3, (H - 7.2) / h))
+    place_piece(piece, (cx - w * s / 2, cx + w * s / 2, cy - d * s / 2, cy + d * s / 2), 0, "light", z=H - h * s)
 
 
 CALLS = dict(bathtub=bathtub, round_rug=round_rug, model=model, bed=bed, nightstand=nightstand, wardrobe=wardrobe, desk=desk, wc2=wc2, vanity=vanity,
@@ -373,6 +517,25 @@ CALLS = dict(bathtub=bathtub, round_rug=round_rug, model=model, bed=bed, nightst
              kitchen_run=kitchen_run, chimney=chimney, wall_cab2=wall_cab2, fridge2=fridge2, washer2=washer2,
              puja_mandir=puja_mandir, sofa=sofa, coffee_table=coffee_table, rug=rug, tv_unit=tv_unit,
              dining_set=dining_set, car=car, plant=plant, outdoor_set=outdoor_set)
+CALLS.update(light=lambda x, y, rot, z=0.0: ceiling_light(x, y, 0.7),          # (only the Themes page's preview row
+             dining_chair=lambda x, y, rot, style=None: (plain_chair if style == "plain" else chair)(x, y, rot))   # has these)
+STYLED = {"bed", "wardrobe", "sofa", "coffee_table", "dining_chair"}     # builders that take style= (dining_set: see build)
+LIGHT_ROOMS = {"living", "dining", "bedroom", "study", "dress", "passage"}      # where a theme hangs its own light
+
+
+# ------------------------------------------------------------------ the theme's colours on the built-in pieces
+PAINT = dict(wood=("teak", "wall_accent"), cabinet=("laminate_w", "painted_wood"), fabric=("velvet", "velvet_head", "cushion", "linen_sofa"),
+             curtain=("curtain",), rug=("rug", "rug_round"), accent=("jacquard", "throw", "quilt"))
+for key, names in PAINT.items():
+    if T["colours"].get(key):
+        rgb = linear(T["colours"][key])
+        for n in names:                     # made again in the theme's colour (and texture), keeping the weave or grain
+            sp = dict(lib.SPEC[n], **({"tex": T["tex"][key]} if key in T.get("tex", {}) else {}))
+            if sp["tex"] and sp["albedo"]:
+                sp.update(grey=True, tint=tuple(min(1.0, c / 0.8) for c in rgb))     # (the grey photo averages 0.8)
+            else:
+                sp["color"] = rgb
+            mat(n, **sp)
 
 
 # ------------------------------------------------------------------ build each storey
@@ -462,7 +625,7 @@ for k, f in enumerate(floors):
     fl = []
     well = [(*stair_box_prev, -9, 99)] if stair_box_prev else []
     for i, zn in enumerate(f["rooms"]):
-        m = zn.get("floor") or FLOOR_MAT.get(zn["type"], "tile")       # a finish chosen on the review page wins
+        m = zn.get("floor") or T["floors"].get(zn["type"]) or FLOOR_MAT.get(zn["type"], "tile")   # review page, theme, type
         if m in FINISHES:      # the room's own copy, so the walkthrough can change this floor alone (it finds it by name)
             MATS[f"floor_{k}_{i}"] = MATS[m].copy()
             MATS[f"floor_{k}_{i}"].name = f"floor_{k}_{i}"
@@ -508,7 +671,7 @@ for k, f in enumerate(floors):
     items = furnish.floor_items(plan, f)
     for it in items:
         try:
-            custom(it) or CALLS[it["fn"]](*it["args"], **it["kw"])
+            build(it)
         except Exception as e:     # one bad item must not stop the build
             print("ITEM FAILED", it["fn"], e, flush=True)
     if items:
@@ -521,7 +684,10 @@ for k, f in enumerate(floors):
         if (x1 - x0) * (y1 - y0) < 6:
             continue
         cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
-        ceiling_light(cx, cy, 0.7)
+        if themes.has(T, "light") and zn["type"] in LIGHT_ROOMS and (x1 - x0) * (y1 - y0) >= 40:
+            hang_light(T["slots"]["light"], cx, cy)
+        else:
+            ceiling_light(cx, cy, 0.7)
         LAMPS.append((cx, cy, z + H - 0.25, (x1 - x0) * (y1 - y0), zn["type"]))
     by_floor[k] = new_objects(before)
     # walker data (metres): full-height and low walls block, openings do not
@@ -546,7 +712,9 @@ set_level(top)
 before = set(bpy.data.objects)
 bb = bboxes[-1]
 holes = [(*r, -9, 99) for zn in floors[-1]["rooms"] if zn["type"] in OPEN_SKY for r in zn["rects"]]
-mesh_from_boxes("roof", [(*b[:4], -SLAB, 0.0, "terrace") for b in boxes_minus((*bb, -SLAB, 0.0), holes)])
+# the slab is plaster underneath (the top storey's ceiling) and tiled on top (the terrace)
+mesh_from_boxes("roof", [(*b[:4], z0, z1, m) for b in boxes_minus((*bb, -SLAB, 0.0), holes)
+                         for z0, z1, m in ((-SLAB, -0.04, "ceiling"), (-0.04, 0.0, "terrace"))])
 t = 0.33
 mesh_from_boxes("parapet", [(*b, "exterior") for b in disjoint(subtract_all([      # (none along open courtyards)
     (bb[0], bb[1], bb[2], bb[2] + t, 0, 3.5), (bb[0], bb[1], bb[3] - t, bb[3], 0, 3.5),

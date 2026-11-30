@@ -74,7 +74,8 @@
     <div>
       <h3>Furniture</h3>
       <label title="Untick to build empty rooms: walls, floors, doors, windows and lights only"><input type="checkbox" id="furn" checked> Furnish the rooms</label>
-      <button class="btn ghost" id="models" type="button" style="margin-top:8px;width:100%">Change furniture models</button>
+      <div class="row" style="margin-top:8px"><span>Theme</span><select id="theme" style="width:170px" title="The furniture, decor, colours and floors the house is built with"></select></div>
+      <button class="btn ghost" id="models" type="button" style="margin-top:8px;width:100%">See and make themes</button>
       <button class="btn ghost" id="qty" type="button" style="margin-top:8px;width:100%" title="Floor areas, wall paint and tiles, doors, windows and furniture">Quantities</button>
     </div>
     <div>
@@ -109,7 +110,7 @@
 </main>
 <dialog id="modelsdlg" style="width:min(1000px,94vw);height:86vh;padding:0;border:1px solid var(--line);border-radius:12px;background:var(--bg)">
   <form method="dialog" style="position:absolute;right:10px;top:8px"><button class="btn ghost">Close</button></form>
-  <iframe id="modelsframe" title="Furniture models" style="width:100%;height:100%;border:0"></iframe>
+  <iframe id="modelsframe" title="Interior themes" style="width:100%;height:100%;border:0"></iframe>
 </dialog>
 <script type="module" src="/web/edit.js"></script>
 </body>

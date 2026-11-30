@@ -7,7 +7,7 @@ There is no AI model in the pipeline: detection is geometry, furniture is rules,
 
 ```bash
 ./run.sh --port 8080              # npm install (three.js) + python3 server.py
-python3 fetch_assets.py           # CC0 textures and models into assets/ (about 75 MB), once
+python3 fetch_assets.py           # CC0 textures and models into assets/ (about 150 MB), once
 ```
 
 Needs Python 3, Node 18+, Blender 4.2+ and poppler. If Blender is not on `PATH`, set `BLENDER` to its full path.
@@ -22,11 +22,12 @@ Needs Python 3, Node 18+, Blender 4.2+ and poppler. If Blender is not on `PATH`,
 | `detect.py` | segments -> plan JSON: walls, openings, rooms, stairs, scale. Units: feet, y up |
 | `furnish.py` | plan JSON -> furniture items `{fn, args, kw, box}`. Pure Python, no Blender |
 | `quantities.py` | plan JSON -> areas, paint, tiles, doors, windows, furniture counts. Also holds `FLOOR_MAT` and `opening_heights`, which `gen.py` imports, so the sheet counts what is built |
-| `catalog.py` | furniture that people may replace with their own `.glb` (`assets/custom/<name>.glb`) |
+| `themes.py` | interior themes: `LIBRARY` (Poly Haven models with their measured sizes and turn), `STYLES` (pieces gen.py draws), `THEMES` (built-in), `check`/`load` for people's own (`assets/themes/<id>.json`, uploads in `assets/themes/<id>/<slot>.glb`) |
+| `catalog.py` | built-in pieces' default footprints, and `preview_plan(theme)`: the row of a theme's pieces that `blender/thumbs.py` photographs |
 | `blender/gen.py` | plan JSON -> house (run inside Blender). `CALLS` maps item `fn` to the function that builds it |
 | `blender/lib.py` | materials, box meshes, furniture parts. Feet in, metres out (`F = 0.3048`) |
 | `blender/bake.py` | light maps (Cycles) and `house.glb` export |
-| `web/` | `index.html` (upload), `edit.html` + `edit.js` (review), `view.html` + `view.js` (walkthrough), `walk.js` (collision, stairs, start point), `furniture.html` |
+| `web/` | `index.html` (upload), `edit.html` + `edit.js` (review), `view.html` + `view.js` (walkthrough), `walk.js` (collision, stairs, start point), `themes.html` |
 | `examples/` | `sample_plan.pdf`, its generator `make_sample.py`, `embed.html` |
 | `tools/` | video and debugging helpers, not used by the server |
 
@@ -46,7 +47,7 @@ Flow: upload -> `run_detect` -> `plan.json` -> review page edits it -> `POST …
 ## Tests: run them before you finish
 
 ```bash
-tests/run_all.sh                    # detector on the sample, server guards, furniture clashes, stair and wall walking
+tests/run_all.sh                    # detector on the sample, quantities, themes, server guards, furniture clashes, stair and wall walking
 python3 tests/test_sample.py        # the sample must be read exactly
 CHROME=/path/to/chromium node tests/test_site.mjs examples/sample_plan.pdf http://127.0.0.1:8080
 ```
@@ -57,8 +58,11 @@ If you change `examples/make_sample.py`, run it to rewrite the PDF and keep its 
 
 ## How to change things
 
-- **A new furniture item:** write the builder in `blender/gen.py` (or `lib.py`), add it to `CALLS` and to `ITEM_FNS` in `server.py` (what the review page may send), place it from a rule in `furnish.py` with its footprint `box`. Add it to `catalog.py` only if people should be able to replace it.
-- **A new room type:** add its keywords to `ROOM_TYPES` in `detect.py`, a rule in `furnish.py`, a floor material in `gen.py` (`FLOOR_MAT`, `INDOOR`), and a colour in `web/edit.js` (`TYPES`, `ZCOL`).
+- **A new furniture item:** write the builder in `blender/gen.py` (or `lib.py`), add it to `CALLS` and to `ITEM_FNS` in `server.py` (what the review page may send), place it from a rule in `furnish.py` with its footprint `box`. Add it to `themes.SLOTS` (and its size to `catalog.py`) if themes should be able to change it.
+- **A model for the themes:** measure it as Blender imports it (feet, front facing -y after `turn`), add it to `themes.LIBRARY` with the slots it may fill; `fetch_assets.py` downloads every library model. Large ones: keep it under about 30k triangles.
+- **A new theme:** an entry in `themes.THEMES`. Furniture rules read only sizes from it (`Room.sizes`), so a model that does not fit falls back to the built-in piece in the theme's colours. Check it with `tests/test_themes.py` and look at a build: rules can be right and a room still look wrong.
+- **A new built-in piece style:** a `style=` branch in its builder, listed in `themes.STYLES`. New materials go in `lib.py`; a coloured one goes in `PAINT` in `gen.py` so themes repaint it.
+- **A new room type:** add its keywords to `ROOM_TYPES` in `detect.py`, a rule in `furnish.py`, a floor material in `quantities.py` (`FLOOR_MAT`, and `INDOOR` in `furnish.py`), and a colour in `web/edit.js` (`TYPES`, `ZCOL`).
 - **A detector fix:** make it general, not a special case for one drawing. Check the sample still passes. The scores on real drawings need private fixtures (`PLANTO3D_FIXTURES`) that are not in the repository.
 - **A new API call:** add it in `server.py` (`do_GET` / `do_POST` / `do_DELETE`), and to the table in `README.md`.
 - **A new texture or model:** add its Poly Haven name to `fetch_assets.py`; never commit asset files.

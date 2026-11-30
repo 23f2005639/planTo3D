@@ -16,13 +16,13 @@ MAX_UPLOAD = 200 * 1024 * 1024       # plans are small; recordings sent for MP4 
 BUILD_TIMEOUT = 2 * 3600        # seconds; a high-quality build of a large house takes well under an hour
 ID = re.compile(r"^[a-f0-9]{12}$")
 sys.path.insert(0, HERE)
-import catalog, detect, fetch_assets, furnish, quantities  # noqa: E402
+import catalog, detect, fetch_assets, furnish, quantities, themes  # noqa: E402
 
 os.makedirs(JOBS, exist_ok=True)
 builds = queue.Queue()
 lock = threading.RLock()        # reentrant: request handlers hold it around status() to check and set a stage in one step
 BUSY = ("uploaded", "detecting", "queued", "building")
-FINISHES = ("marble", "wood", "tile", "bathtile", "terracotta", "concrete")     # room.floor: blender/lib.py materials, as in edit.js FINISH
+FINISHES = themes.FINISHES     # room.floor: blender/lib.py materials, as in edit.js FINISH
 TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".json": "application/json",
          ".png": "image/png", ".jpg": "image/jpeg", ".webp": "image/webp", ".glb": "model/gltf-binary",
          ".wasm": "application/wasm", ".svg": "image/svg+xml", ".pdf": "application/pdf", ".hdr": "application/octet-stream",
@@ -84,7 +84,7 @@ def fetch_materials():
         assets_job["failed"] = [str(e)]
     finally:
         assets_job["running"] = False
-        thumbs_job["tried"] = False          # the furniture pictures can be drawn now
+        thumbs_job["tried"].clear()          # the themes' pictures can be drawn now
 
 
 def export_blend(jid):
@@ -162,61 +162,105 @@ def export_site(jid):
     return f"/jobs/{jid}/house_site.zip"
 
 
-# ------------------------------------------------------------------ your own furniture models
-CUSTOM, THUMBS = os.path.join(fetch_assets.ROOT, "custom"), os.path.join(fetch_assets.ROOT, "thumbs")
-thumbs_job = dict(running=False, again=False, tried=False)
+# ------------------------------------------------------------------ interior themes and their pictures
+THUMBS = os.path.join(fetch_assets.ROOT, "thumbs")          # <theme>/<slot>.png
+thumbs_job = dict(running=False, queue=[], tried=set())
 
 
 def render_thumbs():
-    """pictures of every replaceable item as it will be built now (built-in or your model): a small house with all of
-    them in a row is built without baking, then photographed. Runs again if a model changed meanwhile."""
+    """pictures of each queued theme's pieces as they will be built now: a small house with all of them in a row is
+    built without baking, then photographed (a minute or so per theme)"""
     try:
         while True:
-            thumbs_job["again"] = False
-            os.makedirs(THUMBS, exist_ok=True)
-            with open(os.path.join(THUMBS, "plan.json"), "w") as fh:
-                json.dump(catalog.preview_plan(), fh)
+            with lock:
+                if not thumbs_job["queue"]:
+                    thumbs_job["running"] = False
+                    return
+                tid = thumbs_job["queue"].pop(0)
+            out = os.path.join(THUMBS, tid)
+            os.makedirs(out, exist_ok=True)
+            with open(os.path.join(out, "plan.json"), "w") as fh:
+                json.dump(catalog.preview_plan(tid), fh)
             subprocess.run([BLENDER, "-b", "--factory-startup", "-P", os.path.join(HERE, "blender", "gen.py"), "--",
-                            os.path.join(THUMBS, "plan.json"), THUMBS, "--no-bake"], capture_output=True, timeout=1800)
-            subprocess.run([BLENDER, "-b", os.path.join(THUMBS, "house.blend"), "-P", os.path.join(HERE, "blender", "thumbs.py"),
-                            "--", THUMBS], capture_output=True, timeout=600)
-            if not thumbs_job["again"]:
-                break
+                            os.path.join(out, "plan.json"), out, "--no-bake"], capture_output=True, timeout=1800)
+            subprocess.run([BLENDER, "-b", os.path.join(out, "house.blend"), "-P", os.path.join(HERE, "blender", "thumbs.py"),
+                            "--", out], capture_output=True, timeout=900)
+            if tid not in themes.THEMES and tid not in themes.custom_ids():      # deleted meanwhile
+                shutil.rmtree(out, ignore_errors=True)
     except Exception:
         traceback.print_exc()
-    finally:
-        thumbs_job["running"] = False
+        with lock:
+            thumbs_job["running"] = False
 
 
-def refresh_thumbs():
+def refresh_thumbs(tid, again=True):
+    """draw a theme's pictures (again: also if they were drawn before, after the theme changed)"""
     with lock:
-        if thumbs_job["running"]:
-            thumbs_job["again"] = True
+        if not again and tid in thumbs_job["tried"]:
             return
-        thumbs_job.update(running=True, tried=True)
+        thumbs_job["tried"].add(tid)
+        if tid not in thumbs_job["queue"]:
+            thumbs_job["queue"].append(tid)
+        if thumbs_job["running"]:
+            return
+        thumbs_job["running"] = True
     threading.Thread(target=render_thumbs, daemon=True).start()
 
 
-def furniture():
-    # drawn once on its own; after that only a new or removed model draws them again (a render that fails must not loop)
-    if not thumbs_job["tried"] and not all(os.path.exists(os.path.join(THUMBS, f"{fn}.png")) for fn in catalog.CATALOG):
-        refresh_thumbs()
-    return dict(rendering=thumbs_job["running"], items=[
-        dict(fn=fn, label=label, custom=os.path.exists(os.path.join(CUSTOM, f"{fn}.glb")),
-             thumb=os.path.exists(os.path.join(THUMBS, f"{fn}.png"))) for fn, (label, *_) in catalog.CATALOG.items()])
+def theme_list():
+    out = []
+    for tid in [*themes.THEMES, *themes.custom_ids()]:
+        T = themes.load(tid)
+        if T["id"] != tid:                       # a custom theme file that cannot be read
+            continue
+        pics = {s: os.path.getmtime(f) for s in themes.SLOTS if T["slots"][s]
+                for f in [os.path.join(THUMBS, tid, s + ".png")] if os.path.exists(f)}
+        if any(T["slots"][s] and s not in pics for s in themes.SLOTS) and system()["ready"]:
+            refresh_thumbs(tid, again=False)     # drawn once on its own; a picture that fails must not loop
+        out.append(dict(id=tid, label=T["label"], about=T["about"], builtin=T["builtin"], colours=T["colours"], tex=T.get("tex", {}),
+                        floors=T["floors"], wall=T["wall"], tv=T["tv"], pictures={s: int(v) for s, v in pics.items()},
+                        slots={s: dict(value=v, label=themes.label(T, s)) for s, v in T["slots"].items() if v}))
+    return dict(themes=out, rendering=thumbs_job["running"], slots=themes.SLOTS, colours=themes.COLOURS, finishes=FINISHES,
+                choices={s: themes.choices(s) for s in themes.SLOTS})
+
+
+def save_theme(tid, req):
+    """a person's own theme from the Themes page: -> its id. tid None makes a new one, named after its label"""
+    t = themes.check(req)
+    if tid is None:
+        base = re.sub(r"[^a-z0-9]+", "-", t["label"].lower()).strip("-")[:24] or "theme"
+        tid, n = base, 2
+        while tid in themes.THEMES or os.path.exists(os.path.join(themes.DIR, tid + ".json")):
+            tid, n = f"{base}-{n}", n + 1
+    elif tid in themes.THEMES or not os.path.exists(os.path.join(themes.DIR, tid + ".json")):
+        raise ValueError("Only your own themes can be changed.")
+    os.makedirs(themes.DIR, exist_ok=True)
+    with open(os.path.join(themes.DIR, tid + ".json.part"), "w") as fh:
+        json.dump(t, fh)
+    os.replace(os.path.join(themes.DIR, tid + ".json.part"), os.path.join(themes.DIR, tid + ".json"))
+    refresh_thumbs(tid)
+    return tid
 
 
 def plan_items(jid):
-    """the furniture each floor will get: the review page's own list if it edited that floor, else the rules' choice"""
+    """the furniture each floor will get (the review page's own list if it edited that floor, else the rules' choice),
+    and what can be added, at the sizes of the plan's theme"""
     plan = json.load(open(os.path.join(jdir(jid), "plan.json")))
-    return dict(floors=[furnish.floor_items(plan, f) for f in plan["floors"]], catalog={fn: [label, w, d, kw] for fn, (label, w, d, kw) in catalog.CATALOG.items()})
+    T, cat = themes.load(plan.get("theme")), {}
+    for fn, (label, w, d, kw) in catalog.CATALOG.items():
+        m = themes.size(T, fn)
+        cat[fn] = [themes.label(T, fn), *((m[0], m[1] + (3.2 if fn == "dining_set" else 0)) if m else (w, d)), kw]
+    for fn in ("armchair", "corner", "bed_end"):          # decor of the theme that stands on the floor
+        if themes.size(T, fn):
+            cat[fn] = [themes.label(T, fn), *themes.size(T, fn)[:2], {}]
+    return dict(floors=[furnish.floor_items(plan, f) for f in plan["floors"]], catalog=cat)
 
 
 # items the browser may send: must match gen.CALLS (gen.py runs inside Blender, so it cannot be imported here),
 # minus "model", whose argument is an asset file name
 ITEM_FNS = set(catalog.CATALOG) | {"shower2", "geyser", "kitchen_run", "chimney", "wall_cab2", "rug", "car",
-                                   "outdoor_set", "bathtub", "round_rug"}
-WORD = re.compile(r"[\w+-]{0,24}")       # side names such as "-x" and material names; nothing that can be a path
+                                   "outdoor_set", "bathtub", "round_rug", "armchair", "art", "mirror", "decor", "corner", "bed_end"}
+WORD = re.compile(r"@?[\w+-]{0,24}")     # side names such as "-x", material names, "@style" pieces; nothing that can be a path
 
 
 def check_items(plan):
@@ -369,8 +413,8 @@ class H(BaseHTTPRequestHandler):
             return self.file(os.path.join(HERE, "examples", p[10:]), os.path.join(HERE, "examples"))
         if p.startswith("/thumbs/"):
             return self.file(os.path.join(THUMBS, p[8:]), THUMBS)
-        if p == "/api/furniture":
-            return self.send(200, furniture())
+        if p == "/api/themes":
+            return self.send(200, theme_list())
         if p.startswith("/three/"):
             return self.file(os.path.join(THREE, p[7:]), THREE)
         if p.startswith("/jobs/"):
@@ -430,30 +474,40 @@ class H(BaseHTTPRequestHandler):
                     return self.send(409, {"error": "This plan is being read or built. Delete it when that has finished."})
                 shutil.rmtree(jdir(m.group(1)))
             return self.send(200, {"ok": True})
-        m = re.match(r"^/api/furniture/(\w+)$", p)
-        if m and m.group(1) in catalog.CATALOG:               # back to the built-in item
-            for f in (os.path.join(CUSTOM, m.group(1) + ".glb"), os.path.join(THUMBS, m.group(1) + ".png")):
-                if os.path.exists(f):
-                    os.remove(f)
-            refresh_thumbs()
+        m = re.match(r"^/api/themes/([a-z0-9][a-z0-9_-]{0,29})$", p)
+        if m and m.group(1) in themes.custom_ids():            # a person's own theme (plans built with it get contemporary)
+            for f in (os.path.join(themes.DIR, m.group(1)), os.path.join(THUMBS, m.group(1))):
+                shutil.rmtree(f, ignore_errors=True)
+            os.remove(os.path.join(themes.DIR, m.group(1) + ".json"))
+            return self.send(200, {"ok": True})
+        m = re.match(r"^/api/themes/([a-z0-9][a-z0-9_-]{0,29})/model/(\w+)$", p)
+        if m and m.group(1) in themes.custom_ids() and m.group(2) in themes.SLOTS:     # back to the built-in piece
+            t = json.load(open(os.path.join(themes.DIR, m.group(1) + ".json")))
+            t["slots"].pop(m.group(2), None)
+            if os.path.exists(themes.upload_path(*m.groups())):
+                os.remove(themes.upload_path(*m.groups()))
+            save_theme(m.group(1), t)
             return self.send(200, {"ok": True})
         self.send(404, {"error": "not found"})
 
     def do_POST(self):
         p = urlparse(self.path).path
         try:
-            m = re.match(r"^/api/furniture/(\w+)$", p)
-            if m and m.group(1) in catalog.CATALOG:           # your model for this item, as a .glb file
+            m = re.match(r"^/api/themes/([a-z0-9][a-z0-9_-]{0,29})/model/(\w+)$", p)
+            if m and m.group(1) in themes.custom_ids() and m.group(2) in themes.SLOTS:   # your model for a piece (.glb)
                 data = self.body()
                 if not data.startswith(b"glTF"):
                     return self.send(400, {"error": "Please upload a .glb file (binary glTF)."})
-                os.makedirs(CUSTOM, exist_ok=True)
-                with open(os.path.join(CUSTOM, m.group(1) + ".glb"), "wb") as fh:
+                os.makedirs(os.path.dirname(themes.upload_path(*m.groups())), exist_ok=True)
+                with open(themes.upload_path(*m.groups()), "wb") as fh:
                     fh.write(data)
-                if os.path.exists(os.path.join(THUMBS, m.group(1) + ".png")):
-                    os.remove(os.path.join(THUMBS, m.group(1) + ".png"))
-                refresh_thumbs()
+                t = json.load(open(os.path.join(themes.DIR, m.group(1) + ".json")))
+                t["slots"][m.group(2)] = "upload"
+                save_theme(m.group(1), t)
                 return self.send(200, {"ok": True})
+            m = re.match(r"^/api/themes(?:/([a-z0-9][a-z0-9_-]{0,29}))?$", p)
+            if m:                                             # make (no id) or change one of your own themes
+                return self.send(200, {"id": save_theme(m.group(1), json.loads(self.body() or b"{}"))})
             if p == "/api/mp4":                               # a WebM recording in, the same video as MP4 out
                 if not shutil.which("ffmpeg"):
                     return self.send(501, {"error": "ffmpeg is not installed on the server"})
@@ -512,6 +566,9 @@ class H(BaseHTTPRequestHandler):
                         wall = req.get("wall_color")
                         if "wall_color" in req and not (isinstance(wall, str) and re.fullmatch(r"#[0-9a-fA-F]{6}", wall)):
                             return self.send(400, {"error": "Wall colour must look like #rrggbb."})
+                        th = req.get("theme")
+                        if "theme" in req and not (isinstance(th, str) and (th in themes.THEMES or th in themes.custom_ids())):
+                            return self.send(400, {"error": "Unknown interior theme."})
                         check_items(req)
                         with open(os.path.join(jdir(jid), "plan.json"), "w") as fh:
                             json.dump(req, fh)

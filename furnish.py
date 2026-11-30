@@ -6,6 +6,7 @@ Rotation (lib.py convention): 0 = item front faces -y (back to a wall on +y), 90
 """
 import math
 
+import themes
 SIDES = {   # side of the room rect -> (rot of an item backed onto it, axis along the wall)
     "N": 0, "S": 180, "E": 270, "W": 90,
 }
@@ -70,8 +71,9 @@ def max_rect(rects, exclude=None, g=0.25):
 
 
 class Room:
-    def __init__(self, zone, floor):
+    def __init__(self, zone, floor, theme=None):
         self.zone, self.type, self.floor = zone, zone["type"], floor
+        self.T = theme or themes.load(None)
         self.rect = max_rect(zone["rects"]) or max(zone["rects"], key=area)
         x0, x1, y0, y1 = self.rect
         self.w, self.d = x1 - x0, y1 - y0
@@ -186,6 +188,29 @@ class Room:
     def add(self, fn, box, *args, solid=True, **kw):
         self.items.append(dict(fn=fn, args=list(args), kw=kw, box=box, solid=solid, room=self.zone.get("label") or self.type))
 
+    def sizes(self, slot, defaults):
+        """footprints (w, d, kw) to try for a slot: a theme's model at its own size, a little smaller if need be, then
+        the built-in piece in the theme's colours (kw piece) where the model does not fit; without a model the defaults"""
+        m = themes.size(self.T, slot)
+        if not m:
+            return [(w, d, {}) for w, d in defaults]
+        return [(m[0] * k, m[1] * k, {}) for k in (1.0, 0.9, 0.8)] + [(w, d, dict(piece="@contemporary")) for w, d in defaults]
+
+    def height(self, slot, default):
+        m = themes.size(self.T, slot)
+        return m[2] if m else default
+
+    def hang(self, slot, side, c, z, ref=None):
+        """a theme's wall piece (art, mirror) on `side`, centred along it at c, its bottom z ft above the floor;
+        not solid, so it never blocks anything. ref: the item it hangs above (for the walkthrough's furniture tool)"""
+        m = themes.size(self.T, slot)
+        if not m or z + m[2] > self.floor.get("floor_height", 10.0) - 0.4:
+            return
+        face = {"N": self.rect[3], "S": self.rect[2], "E": self.rect[1], "W": self.rect[0]}[side]
+        xy = (c, face - m[1] / 2) if side == "N" else (c, face + m[1] / 2) if side == "S" else \
+             (face - m[1] / 2, c) if side == "E" else (face + m[1] / 2, c)
+        self.add(slot, rect_at(xy, m[0], m[1], side), *xy, SIDES[side], z=round(z, 2), solid=False)
+
     def sides_by(self, key, tall=False):
         """sides sorted by their longest free run (desc)"""
         lens = {s: max((b - a for a, b in self.free[s]["tall" if tall else "low"]), default=0) for s in "NSEW"}
@@ -222,11 +247,18 @@ def rect_at(c, w, d, side):
 def bedroom(R):
     double = min(R.w, R.d) >= 9.0
     bw, bl = (5.0, 6.6) if double else (3.5, 6.5)
+    model = themes.size(R.T, "bed")
+    piece = {}
+    if model and double:
+        bw, bl = model[:2]
+    elif model:                     # a theme's bed is a double: a single room gets the built-in single bed
+        piece = dict(piece="@contemporary")
+    nw, nd, _ = R.sizes("nightstand", [(1.5, 1.4)])[0]
     for side in R.sides_by("long", tall=True):
         depth_room = R.d if side in "NS" else R.w
         if depth_room < bl + 2.2:
             continue
-        p = R.spot(side, bw + 2 * 1.6, bl, tall=True)
+        p = R.spot(side, bw + 2 * (nw + 0.1), bl, tall=True)
         stands = p is not None
         p = p or R.spot(side, bw, bl, tall=True)
         if not p:
@@ -237,13 +269,22 @@ def bedroom(R):
         c = x if side in "NS" else y
         iv = next(((a, b) for a, b in R.free[side]["tall"] if a - 0.01 <= c <= b + 0.01), (c - bw / 2, c + bw / 2))
         panel = max(0.0, min(bw + 3.2 if stands else bw + 1.0, 2 * min(c - iv[0], iv[1] - c) - 0.2))
-        R.add("bed", bb, x, y, rot, w=bw, l=bl, panel=round(panel, 2))
+        art = themes.has(R.T, "art")      # a theme's picture over the bed instead of the wood panel
+        R.add("bed", bb, x, y, rot, w=bw, l=bl, panel=0.0 if art else round(panel, 2), **piece)
         if stands:
             for s in (-1, 1):
-                off = (bw / 2 + 0.8) * s
+                off = (bw / 2 + nw / 2 + 0.05) * s
                 cx, cy = (x + off, y) if side in "NS" else (x, y + off)
-                cx, cy = front_offset(side, (cx, cy), -(bl / 2 - 0.8))
-                R.add("nightstand", rect_at((cx, cy), 1.5, 1.4, side), cx, cy, rot)
+                cx, cy = front_offset(side, (cx, cy), -(bl / 2 - nd / 2 - 0.1))
+                R.add("nightstand", rect_at((cx, cy), nw, nd, side), cx, cy, rot)
+        if art:
+            R.hang("art", side, c, max(4.6, (model[2] if model and not piece else 3.9) + 0.6))
+        if themes.has(R.T, "bed_end"):     # a bench at the foot of the bed, if a walkway stays beyond it
+            m = R.sizes("bed_end", [])[0]
+            if m[0] <= bw:
+                c2 = front_offset(side, (x, y), bl / 2 + 0.25 + m[1] / 2)
+                if R.fits(rect_at(c2, m[0], m[1], side)) and inside(rect_at(front_offset(side, c2, 1.25), m[0], m[1] + 2.5, side), R.rect):
+                    R.add("bed_end", rect_at(c2, m[0], m[1], side), *c2, rot)
         break
     # wardrobe on another wall, towards a corner
     for side in R.sides_by("long", tall=True):
@@ -257,12 +298,7 @@ def bedroom(R):
             continue
         break
     if R.w * R.d > 120:
-        p = None
-        for side in R.sides_by("long"):
-            p = R.spot(side, 3.5, 2.0)
-            if p:
-                R.add("desk", p[3], p[0], p[1], p[2])
-                break
+        desk(R)
     # the bed's wall panel stops short of anything else standing against that wall (wardrobe, desk)
     for bed in [i for i in R.items if i["fn"] == "bed"]:
         bx, by, rot = bed["args"]
@@ -270,7 +306,7 @@ def bedroom(R):
         c, face = (bx, {"N": R.rect[3], "S": R.rect[2]}.get(side)) if side in "NS" else (by, {"E": R.rect[1], "W": R.rect[0]}[side])
         half = bed["kw"]["panel"] / 2
         for it in R.items:
-            if it is bed or it["fn"] == "nightstand":
+            if it is bed or it["fn"] in ("nightstand", "art"):
                 continue
             b = it["box"]
             lo, hi, n0, n1 = (b[0], b[1], b[2], b[3]) if side in "NS" else (b[2], b[3], b[0], b[1])
@@ -462,24 +498,69 @@ def fridge(R):
 
 def living(R):
     for side in R.sides_by("long"):
-        for w in (7.0, 6.0, 5.0):
-            p = R.spot(side, w, 3.0)
+        for w, sd, skw in R.sizes("sofa", [(7.0, 3.0), (6.0, 3.0), (5.0, 3.0)]):
+            p = R.spot(side, w, sd)
             if not p:
                 continue
             x, y, rot, box = p
-            ct = front_offset(side, (x, y), 3.0)
-            cbox = rect_at(ct, 3.6, 2.0, side)
-            if not R.fits(cbox):
+            for cw, cd, ckw in R.sizes("coffee_table", [(3.6, 2.0)]):
+                ct = front_offset(side, (x, y), sd / 2 + 0.5 + cd / 2)
+                cbox = rect_at(ct, cw, cd, side)
+                if R.fits(cbox):
+                    break
+            else:
                 continue
-            R.add("sofa", box, x, y, rot, w=w)
-            R.add("coffee_table", cbox, ct[0], ct[1], rot)
-            rbox = rect_at(ct, w + 0.5, 5.5, side)
+            R.add("sofa", box, x, y, rot, w=w, **skw)
+            R.add("coffee_table", cbox, ct[0], ct[1], rot, **ckw)
+            rbox = rect_at(ct, w + 0.5, max(5.5, cd + 3.0), side)
             R.add("rug", rbox, *rbox, solid=False)
-            # TV on the opposite wall if it is a wall
-            q = R.spot(OPP[side], 5.0, 1.4)
-            if q:
-                R.add("tv_unit", q[3], q[0], q[1], q[2])
+            R.hang("art", side, x if side in "NS" else y, R.height("sofa", 3.0) + 0.7)
+            # an armchair at one end of the coffee table, facing it
+            if themes.has(R.T, "armchair"):
+                aw, ad, _ = R.sizes("armchair", [])[0]
+                for s in (1, -1):
+                    along = cw / 2 + 0.6 + ad / 2
+                    c = (ct[0] + s * along, ct[1]) if side in "NS" else (ct[0], ct[1] + s * along)
+                    back = ("E" if s > 0 else "W") if side in "NS" else ("N" if s > 0 else "S")
+                    if R.fits(rect_at(c, aw, ad, back)):
+                        R.add("armchair", rect_at(c, aw, ad, back), *c, SIDES[back])
+                        break
+            # TV (or a theme's commode with a mirror) on the opposite wall if it is a wall
+            for tw, td, tkw in R.sizes("tv_unit", [(5.0, 1.4)]):
+                q = R.spot(OPP[side], tw, td)
+                if q:
+                    R.add("tv_unit", q[3], q[0], q[1], q[2], **tkw)
+                    top, cq = 1.9 if tkw else R.height("tv_unit", 1.9), q[0] if side in "NS" else q[1]
+                    if themes.has(R.T, "decor"):     # on the unit: beside the TV, or in the middle with no TV
+                        dw = themes.size(R.T, "decor")[0] if themes.size(R.T, "decor") else 0.7
+                        off = (tw / 2 - dw / 2 - 0.2) * (1 if R.T["tv"] else 0)
+                        dx, dy = (q[0] + off, q[1]) if side in "NS" else (q[0], q[1] + off)
+                        R.add("decor", rect_at((dx, dy), dw, dw, OPP[side]), dx, dy, q[2], z=round(top, 2), solid=False)
+                    if not R.T["tv"]:
+                        R.hang("mirror", OPP[side], cq, top + 0.9)
+                    break
+            corner(R)
             return
+
+
+def corner(R):
+    """a theme's tall corner piece (clock, shelves) against a free wall, towards a corner"""
+    if themes.has(R.T, "corner"):
+        w, d, _ = R.sizes("corner", [])[0]
+        for side in R.sides_by("long", tall=True):
+            p = R.spot(side, w, d, tall=True, align="end", gap=0.3)
+            if p:
+                R.add("corner", p[3], p[0], p[1], p[2])
+                return
+
+
+def desk(R):
+    for side in R.sides_by("long"):
+        for w, d, kw in R.sizes("desk", [(3.5, 2.0)]):
+            p = R.spot(side, w, d)
+            if p:
+                R.add("desk", p[3], p[0], p[1], p[2], **kw)
+                return
 
 
 def dining(R):
@@ -498,7 +579,15 @@ def dining(R):
 def dining_table(R):
     long_x = R.w >= R.d
     # (table w, l, seats, chair clearance); slide along the long axis from the centre outwards
-    for tw, tl, n, m in ((6.0, 3.2, 6, 2.2), (4.5, 3.0, 4, 2.2), (4.5, 3.0, 4, 1.8), (3.0, 3.0, 2, 1.8)):
+    sizes = ((6.0, 3.2, 6, 2.2), (4.5, 3.0, 4, 2.2), (4.5, 3.0, 4, 1.8), (3.0, 3.0, 2, 1.8))
+    piece = {}
+    if themes.size(R.T, "dining_set"):     # a theme's table: as many chairs a side as fit along it (at most three)
+        chair = (themes.size(R.T, "dining_chair") or (1.6,))[0]
+        sizes = [(w, d, 2 * max(1, min(3, int((w - 0.4) / (chair + 0.3)))), 2.2) for w, d, _ in R.sizes("dining_set", [])] + \
+            [(*q, "fallback") for q in sizes]
+    for tw, tl, n, m, *fb in sizes:
+        if fb:                              # the theme's table does not fit: the built-in one in the theme's colours
+            piece = dict(piece="@contemporary")
         for t, u in sorted(((k / 40, j / 40) for k in range(4, 37) for j in range(14, 27)),
                            key=lambda q: abs(q[0] - 0.5) + 2 * abs(q[1] - 0.5)):
             cx = R.rect[0] + R.w * (t if long_x else u)
@@ -507,7 +596,7 @@ def dining_table(R):
             box = (cx - a / 2 - m, cx + a / 2 + m, cy - b / 2 - m, cy + b / 2 + m)
             if R.fits(box):
                 R.add("dining_set", (cx - a / 2 - 1.6, cx + a / 2 + 1.6, cy - b / 2 - 1.6, cy + b / 2 + 1.6),
-                      cx, cy, 0 if long_x else 90, w=tw, d=tl, seats=n)
+                      cx, cy, 0 if long_x else 90, w=tw, d=tl, seats=n, **piece)
                 return True
     return False
 
@@ -578,20 +667,16 @@ RULES = dict(dress=dress, bedroom=bedroom, toilet=toilet, kitchen=kitchen, livin
 
 
 def bedroom_study(R):
-    for side in R.sides_by("long"):
-        p = R.spot(side, 3.5, 2.0)
-        if p:
-            R.add("desk", p[3], p[0], p[1], p[2])
-            return
+    desk(R)
 
 
-def furnish_floor(floor):
-    """-> list of items {fn, args, kw, box, solid, room} for one floor"""
+def furnish_floor(floor, theme=None):
+    """-> list of items {fn, args, kw, box, solid, room} for one floor, furnished in `theme` (themes.load result)"""
     out = []
     for z in floor["rooms"]:
         if z["type"] not in RULES or not z["rects"]:
             continue
-        R = Room(z, floor)
+        R = Room(z, floor, theme)
         if R.w < 2.5 or R.d < 2.5:
             continue
         RULES[z["type"]](R)
@@ -602,7 +687,8 @@ def furnish_floor(floor):
 def floor_items(plan, floor):
     """what Blender builds on a floor: nothing if furnishing is off, the review page's own list if it edited this floor
     (an empty one means empty rooms), else the rules' choice"""
-    return [] if plan.get("furnish") is False else floor["items"] if "items" in floor else furnish_floor(floor)
+    return [] if plan.get("furnish") is False else floor["items"] if "items" in floor else \
+        furnish_floor(dict(floor, floor_height=plan.get("floor_height", 10.0)), themes.load(plan.get("theme")))
 
 
 def clashes(items, floor):

@@ -324,7 +324,7 @@ function drawMap(lv) {
 
 // ---- finishes (F): another wall colour, or another floor for the room you stand in, tried on at once. The light stays
 // as it was baked for the old finish until the next build; Save puts the choice in the plan for that build.
-const FIN = { marble: 'Marble', wood: 'Wood', tile: 'Tiles', bathtile: 'Bathroom tiles', terracotta: 'Terracotta', concrete: 'Concrete' };
+const FIN = { marble: 'Marble', wood: 'Wood', parquet: 'Parquet', tile: 'Tiles', bathtile: 'Bathroom tiles', terracotta: 'Terracotta', concrete: 'Concrete' };
 const WALL0 = '#efe7da';            // edit.js WALL: the build's own white, saved as no wall_color
 const finTex = {}, chosen = { floors: {} };     // floors: '<level>_<room index in the plan>' -> finish
 let finRoom;

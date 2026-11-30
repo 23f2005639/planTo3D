@@ -1,5 +1,5 @@
 // End-to-end check of the site in a real (headless) browser, against a running server:
-// the upload page rejects a non-PDF and accepts a PDF; the review page's "Furniture" box, unticked, gives a draft build
+// the upload page rejects a non-PDF and accepts a PDF; the review page's "Furniture" box, unticked, with the Royal theme, gives a draft build
 // whose saved plan has furnish=false, and the build box shows status words and the time left; in the walkthrough, P saves a 4K-size PNG, R records a video, M enlarges the map, N measures and T-T returns to walking; F changes a floor and the wall colour and saves them; the Website zip loads on its own.
 // Takes about 2 min (one draft build); removes its own job.
 // CHROME=/path/to/chromium node tests/test_site.mjs <plan.pdf> [http://127.0.0.1:8080]
@@ -39,6 +39,8 @@ try {
   assert(job, 'a PDF should open the review page');
   for (let i = 0; i < 150 && (await ev(`getComputedStyle(document.getElementById('wait')).display`)) !== 'none'; i++) await sleep(200);
   assert.equal(await ev(`document.getElementById('furn').checked`), true, 'Furniture box should start ticked');
+  for (let i = 0; i < 50 && (await ev(`document.getElementById('theme').options.length`)) < 4; i++) await sleep(100);
+  await ev(`(() => { const t = document.getElementById('theme'); t.value = 'royal'; t.dispatchEvent(new Event('change')); })()`);
   await ev(`document.getElementById('furn').click(); document.getElementById('quality').value = 'draft'; document.getElementById('build').click()`);
   let st, sawEta = false, sawWord = false, sawStep = false;
   for (let i = 0; i < 400; i++) {
@@ -58,15 +60,26 @@ try {
   assert.match(await ev(`document.getElementById('bmsg').textContent`), /built in \d+ (s|min)/, 'the build box should say how long the build took');
   const plan = await (await fetch(`${base}/jobs/${job}/plan.json`)).json();
   assert.strictEqual(plan.furnish, false, 'plan.furnish should be false after unticking');
+  assert.strictEqual(plan.theme, 'royal', 'the chosen interior theme should be saved in the plan');
   // reopening the page must show the saved choice
   await cdp('Page.navigate', { url: `${base}/web/edit.html?job=${job}` });
   for (let i = 0; i < 150 && (await ev(`getComputedStyle(document.getElementById('wait')).display`)) !== 'none'; i++) await sleep(200);
   assert.equal(await ev(`document.getElementById('furn').checked`), false, 'Furniture box should stay unticked after reload');
-  // the furniture models page opens inside the review page
+  assert.equal(await ev(`document.getElementById('theme').value`), 'royal', 'the Theme box should show the saved theme after reload');
+  // a plan whose theme is gone (deleted on the Themes page) can still be saved: the page drops it
+  await (await fetch(`${base}/api/jobs/${job}/plan`, { method: 'POST', body: JSON.stringify({ ...plan, theme: 'royal' }) })).json();
+  fs.writeFileSync(new URL(`../jobs/${job}/plan.json`, import.meta.url), JSON.stringify({ ...plan, theme: 'gone-theme' }));
+  await cdp('Page.navigate', { url: `${base}/web/edit.html?job=${job}` });
+  for (let i = 0; i < 150 && (await ev(`getComputedStyle(document.getElementById('wait')).display`)) !== 'none'; i++) await sleep(200);
+  await ev(`document.querySelector('[data-t=furniture]').click()`);     // (saves the plan)
+  await sleep(1500);
+  assert.equal((await (await fetch(`${base}/jobs/${job}/plan.json`)).json()).theme, undefined, 'a deleted theme should be dropped, not block saving');
+  await ev(`(() => { const t = document.getElementById('theme'); t.value = 'royal'; t.dispatchEvent(new Event('change')); document.querySelector('[data-t=select]').click(); })()`);
+  // the themes page opens inside the review page
   await ev(`document.getElementById('models').click()`);
   let cards = 0;
-  for (let i = 0; i < 50 && !cards; i++) { await sleep(200); cards = await ev(`document.getElementById('modelsframe').contentDocument?.querySelectorAll('#list figure').length || 0`); }
-  assert(cards >= 10 && await ev(`document.getElementById('modelsdlg').open`), 'Change furniture models should show the models in a dialog');
+  for (let i = 0; i < 50 && !cards; i++) { await sleep(200); cards = await ev(`document.getElementById('modelsframe').contentDocument?.querySelectorAll('#list .theme').length || 0`); }
+  assert(cards >= 4 && await ev(`document.getElementById('modelsdlg').open`), 'See and make themes should show the themes in a dialog');
   assert.equal(await ev(`!!document.getElementById('modelsframe').contentDocument.getElementById('brand')`), false, 'no Home link inside the dialog');
   await ev(`document.getElementById('modelsdlg').close()`);
   // walkthrough: screenshot (P) and recording (R) land in the downloads folder
@@ -139,7 +152,7 @@ try {
     for (let i = 0; i < 150 && !(await ev('!!window.__ready')); i++) await sleep(200);
     assert.equal(await ev('!!window.__ready'), true, 'the downloaded website should load the walkthrough');
   } finally { web.kill(); fs.rmSync(sd, { recursive: true }); }
-  console.log('PASS upload page, furniture option, furniture models dialog, build box, screenshot, recording, map, measure, top view, finishes and website');
+  console.log('PASS upload page, furniture option, theme, themes dialog, build box, screenshot, recording, map, measure, top view, finishes and website');
 } finally {
   ch.kill();
   if (job) fs.rmSync(new URL(`../jobs/${job}`, import.meta.url), { recursive: true, force: true });   // the test's own upload
