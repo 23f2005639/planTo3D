@@ -740,6 +740,10 @@ if stair_box_prev:   # the top storey's stairs reach the roof: a small cabin ove
     q = stair_top
     end = q["start"] + q["dir"] * ((q["rect"][1] - q["rect"][0]) if q["axis"] == "x" else (q["rect"][3] - q["rect"][2]))
     door = (end - 1, end + 1, *q["rect"][2:], -1, 7) if q["axis"] == "x" else (*q["rect"][:2], end - 1, end + 1, -1, 7)
+    ax = 0 if q["axis"] == "x" else 2
+    if not bb[ax] + t < end + q["dir"] * 1.5 < bb[ax + 1] - t:      # it would open over the roof's edge: a side door
+        cx = (x0 + x1) / 2
+        door = (cx - 1.5, cx + 1.5, y1 - 1, y1 + 1, -1, 7)
     walls_m = subtract_all(walls_m, [door])
     roof_block += [b for b in walls_m if b[4] < 1]       # (not the lintel over the door)
     mesh_from_boxes("mumty", [(*b, "exterior") for b in walls_m] + [(x0 - t, x1 + t, y0 - t, y1 + t, 8, 8.5, "slab")])
