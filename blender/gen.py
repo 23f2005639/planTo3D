@@ -719,14 +719,19 @@ set_level(top)
 before = set(bpy.data.objects)
 bb = bboxes[-1]
 holes = [(*r, -9, 99) for zn in floors[-1]["rooms"] if zn["type"] in OPEN_SKY for r in zn["rects"]]
-# the slab is plaster underneath (the top storey's ceiling) and tiled on top (the terrace)
-mesh_from_boxes("roof", [(*b[:4], z0, z1, m) for b in boxes_minus((*bb, -SLAB, 0.0), holes)
+# the slab is plaster underneath (the top storey's ceiling) and tiled on top (the terrace); open over the stairs
+well = [(*stair_box_prev, -9, 99)] if stair_box_prev else []
+mesh_from_boxes("roof", [(*b[:4], z0, z1, m) for b in boxes_minus((*bb, -SLAB, 0.0), holes + well)
                          for z0, z1, m in ((-SLAB, -0.04, "ceiling"), (-0.04, 0.0, "terrace"))])
 t = 0.33
-mesh_from_boxes("parapet", [(*b, "exterior") for b in disjoint(subtract_all([      # (none along open courtyards)
+parapet = disjoint(subtract_all([      # (none along open courtyards)
     (bb[0], bb[1], bb[2], bb[2] + t, 0, 3.5), (bb[0], bb[1], bb[3] - t, bb[3], 0, 3.5),
     (bb[0], bb[0] + t, bb[2], bb[3], 0, 3.5), (bb[1] - t, bb[1], bb[2], bb[3], 0, 3.5)],
-    [(h[0] - t, h[1] + t, h[2] - t, h[3] + t, -9, 99) for h in holes]))])
+    [(h[0] - t, h[1] + t, h[2] - t, h[3] + t, -9, 99) for h in holes]
+    # (none where the stair cabin's own wall stands: the two faces in one place bake black)
+    + ([(stair_box_prev[0] - t, stair_box_prev[1] + t, stair_box_prev[2] - t, stair_box_prev[3] + t, -9, 99)] if stair_box_prev else [])))
+mesh_from_boxes("parapet", [(*b, "exterior") for b in parapet])
+roof_block = parapet + holes          # walker on the terrace: the parapet, the cabin and the courtyards stop you
 if stair_box_prev:   # the top storey's stairs reach the roof: a small cabin over them with a door
     x0, x1, y0, y1 = stair_box_prev
     walls_m = disjoint([(x0 - t, x1 + t, y0 - t, y0, 0, 8), (x0 - t, x1 + t, y1, y1 + t, 0, 8),
@@ -736,6 +741,7 @@ if stair_box_prev:   # the top storey's stairs reach the roof: a small cabin ove
     end = q["start"] + q["dir"] * ((q["rect"][1] - q["rect"][0]) if q["axis"] == "x" else (q["rect"][3] - q["rect"][2]))
     door = (end - 1, end + 1, *q["rect"][2:], -1, 7) if q["axis"] == "x" else (*q["rect"][:2], end - 1, end + 1, -1, 7)
     walls_m = subtract_all(walls_m, [door])
+    roof_block += [b for b in walls_m if b[4] < 1]       # (not the lintel over the door)
     mesh_from_boxes("mumty", [(*b, "exterior") for b in walls_m] + [(x0 - t, x1 + t, y0 - t, y1 + t, 8, 8.5, "slab")])
 by_floor[NF] = new_objects(before)
 
@@ -803,6 +809,7 @@ for n in FINISHES:
     shutil.copy(os.path.join(ASSETS, "textures", MATS[n]["tex"], "diff.jpg"), os.path.join(JOB, "finishes", n + ".jpg"))
     finishes[n] = dict(file=f"finishes/{n}.jpg", tile=MATS[n]["tile"])
 meta = dict(version=1, floors=META_FLOORS, roof_z=round(top * lib.F, 3), eye=1.6,
+            roof=dict(colliders=[[round(v * lib.F, 3) for v in b[:4]] for b in roof_block]),
             bounds=[round(v * lib.F, 3) for v in (X0, X1, Y0, Y1)], finishes=finishes, **res)
 with open(os.path.join(JOB, "meta.json"), "w") as fh:
     json.dump(meta, fh)

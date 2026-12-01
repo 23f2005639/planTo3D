@@ -45,6 +45,11 @@ meta.floors.forEach((f, k) => {
   }
   check(ok, `${f.name}: walked up all ${flights.length} flight(s) without getting stuck (at ${p.x.toFixed(2)}, ${p.y.toFixed(2)})`);
   check(Math.abs(p.z - target) < 0.05, `${f.name}: arrived at height ${p.z.toFixed(2)} m (next level ${target.toFixed(2)} m)`);
+  if (meta.roof && target === meta.roof_z) {     // out of the stair cabin's door onto the terrace, straight on
+    const s = flights[flights.length - 1];
+    const out = goTo(p, s.axis === 'x' ? p.x + s.dir * 1.2 : p.x, s.axis === 'x' ? p.y : p.y + s.dir * 1.2);
+    check(out && Math.abs(p.z - meta.roof_z) < 0.01, `${f.name}: walked out of the stair cabin onto the roof (at ${p.x.toFixed(2)}, ${p.y.toFixed(2)})`);
+  }
 });
 
 // windows block: walking straight across the middle of each window, from either side, must stop before its glass

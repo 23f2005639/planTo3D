@@ -55,6 +55,7 @@ def read_status(jid):
 _blender = None                 # Blender's version, read once ("" = not found)
 assets_job = dict(running=False, done=0, total=0, failed=[])
 export_lock, site_lock = threading.Lock(), threading.Lock()      # the site zip takes a second: it must not wait for a Blender pack
+gpu = threading.Lock()          # a house build and the themes' pictures both render on the GPU: one at a time
 
 
 def system():
@@ -181,10 +182,11 @@ def render_thumbs():
             os.makedirs(out, exist_ok=True)
             with open(os.path.join(out, "plan.json"), "w") as fh:
                 json.dump(catalog.preview_plan(tid), fh)
-            subprocess.run([BLENDER, "-b", "--factory-startup", "-P", os.path.join(HERE, "blender", "gen.py"), "--",
-                            os.path.join(out, "plan.json"), out, "--no-bake"], capture_output=True, timeout=1800)
-            subprocess.run([BLENDER, "-b", os.path.join(out, "house.blend"), "-P", os.path.join(HERE, "blender", "thumbs.py"),
-                            "--", out], capture_output=True, timeout=900)
+            with gpu:
+                subprocess.run([BLENDER, "-b", "--factory-startup", "-P", os.path.join(HERE, "blender", "gen.py"), "--",
+                                os.path.join(out, "plan.json"), out, "--no-bake"], capture_output=True, timeout=1800)
+                subprocess.run([BLENDER, "-b", os.path.join(out, "house.blend"), "-P", os.path.join(HERE, "blender", "thumbs.py"),
+                                "--", out], capture_output=True, timeout=900)
             if tid not in themes.THEMES and tid not in themes.custom_ids():      # deleted meanwhile
                 shutil.rmtree(out, ignore_errors=True)
     except Exception:
@@ -326,7 +328,7 @@ def builder():
             status(jid, stage="building", progress=1, message="Starting Blender", started=t0, eta_total=estimate(jid, quality))
             cmd = [BLENDER, "-b", "--factory-startup", "-P", os.path.join(HERE, "blender", "gen.py"), "--",
                    os.path.join(d, "plan.json"), d, "--quality", quality]
-            with open(os.path.join(d, "build.log"), "w") as log:
+            with gpu, open(os.path.join(d, "build.log"), "w") as log:
                 pr = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1)
                 watchdog = threading.Timer(BUILD_TIMEOUT, pr.kill)      # a hung Blender must not block every later build
                 watchdog.start()
