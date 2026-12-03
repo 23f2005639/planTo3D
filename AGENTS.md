@@ -24,8 +24,9 @@ Needs Python 3, Node 18+, Blender 4.2+ and poppler. If Blender is not on `PATH`,
 | `quantities.py` | plan JSON -> areas, paint, tiles, doors, windows, furniture counts. Also holds `FLOOR_MAT` and `opening_heights`, which `gen.py` imports, so the sheet counts what is built |
 | `themes.py` | interior themes: `LIBRARY` (Poly Haven models with their measured sizes and turn), `STYLES` (pieces gen.py draws), `THEMES` (built-in), `check`/`load` for people's own (`assets/themes/<id>.json`, uploads in `assets/themes/<id>/<slot>.glb`) |
 | `catalog.py` | built-in pieces' default footprints, and `preview_plan(theme)`: the row of a theme's pieces that `blender/thumbs.py` photographs |
-| `blender/gen.py` | plan JSON -> house (run inside Blender). `CALLS` maps item `fn` to the function that builds it |
-| `blender/lib.py` | materials, box meshes, furniture parts. Feet in, metres out (`F = 0.3048`) |
+| `blender/gen.py` | plan JSON -> house (run inside Blender): walls, openings, stairs, roof, site, lights, then bake |
+| `blender/furniture.py` | every furniture piece and fixture, the parts they are made of, theme models fitted to a box. `CALLS` maps item `fn` to its builder; `build(item)` builds one item in the theme's piece |
+| `blender/lib.py` | materials and box meshes. Feet in, metres out (`F = 0.3048`); `LEVEL` and `WALL_H` are the storey being built |
 | `blender/bake.py` | light maps (Cycles) and `house.glb` export |
 | `web/` | `index.html` (upload), `edit.html` + `edit.js` (review), `view.html` + `view.js` (walkthrough), `walk.js` (collision, stairs, start point), `themes.html` |
 | `examples/` | `sample_plan.pdf`, its generator `make_sample.py`, `embed.html` |
@@ -58,7 +59,7 @@ If you change `examples/make_sample.py`, run it to rewrite the PDF and keep its 
 
 ## How to change things
 
-- **A new furniture item:** write the builder in `blender/gen.py` (or `lib.py`), add it to `CALLS` and to `ITEM_FNS` in `server.py` (what the review page may send), place it from a rule in `furnish.py` with its footprint `box`. Add it to `themes.SLOTS` (and its size to `catalog.py`) if themes should be able to change it.
+- **A new furniture item:** write the builder in `blender/furniture.py`, add it to `CALLS` and to `ITEM_FNS` in `server.py` (what the review page may send), place it from a rule in `furnish.py` with its footprint `box`. Add it to `themes.SLOTS` (and its size to `catalog.py`) if themes should be able to change it.
 - **A model for the themes:** measure it as Blender imports it (feet, front facing -y after `turn`), add it to `themes.LIBRARY` with the slots it may fill; `fetch_assets.py` downloads every library model. Large ones: keep it under about 30k triangles.
 - **A new theme:** an entry in `themes.THEMES`. Furniture rules read only sizes from it (`Room.sizes`), so a model that does not fit falls back to the built-in piece in the theme's colours. Check it with `tests/test_themes.py` and look at a build: rules can be right and a room still look wrong.
 - **A new built-in piece style:** a `style=` branch in its builder, listed in `themes.STYLES`. New materials go in `lib.py`; a coloured one goes in `PAINT` in `gen.py` so themes repaint it.
@@ -70,7 +71,7 @@ If you change `examples/make_sample.py`, run it to rewrite the PDF and keep its 
 ## Traps
 
 - Blender is often installed as a snap: it cannot read `/tmp`. Give it paths inside the project.
-- `gen.py` does `from lib import *`: do not name a global in `gen.py` after one in `lib.py`.
+- `blender/furniture.py` reads the storey from `lib.LEVEL` / `lib.WALL_H`: never `from lib import LEVEL` (a copy that does not follow the storey).
 - Everything in a saved plan comes from a browser. Validate it before it reaches a file path or `innerHTML`.
 - `jobs/`, `assets/` and `node_modules/` are not in git. Do not commit real client drawings or screenshots of them: use the sample plan.
 - The walkthrough's lighting is baked. Hiding or moving objects in the browser leaves their shadows behind; change the build instead.
