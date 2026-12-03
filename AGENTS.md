@@ -56,6 +56,16 @@ CHROME=/path/to/chromium node tests/test_site.mjs examples/sample_plan.pdf http:
 Run it after any change to `web/`, `server.py` or `blender/`.
 If you change `examples/make_sample.py`, run it to rewrite the PDF and keep its `EXPECT` in step.
 
+**Refactors (code moves, behaviour stays):** prove the house is the same. On `main`, then on your branch:
+
+```bash
+python3 tests/same_house.py snapshot before.json [jobs/<id>/plan.json]   # the sample in every theme (+ a storeyed plan: stairs, roof)
+python3 tests/same_house.py snapshot after.json  [jobs/<id>/plan.json]
+python3 tests/same_house.py compare before.json after.json               # must print SAME HOUSE
+```
+
+It builds without baking (about 20 s a house) and compares every Blender object (name, box, vertices, materials) and `meta.json`.
+
 ## How to change things
 
 - **A new furniture item:** write the builder in `blender/gen.py` (or `lib.py`), add it to `CALLS` and to `ITEM_FNS` in `server.py` (what the review page may send), place it from a rule in `furnish.py` with its footprint `box`. Add it to `themes.SLOTS` (and its size to `catalog.py`) if themes should be able to change it.
