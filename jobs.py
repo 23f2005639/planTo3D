@@ -163,7 +163,7 @@ def plan_items(jid):
     return dict(floors=[furnish.floor_items(plan, f) for f in plan["floors"]], catalog=cat)
 
 
-# items the browser may send: must match gen.CALLS (gen.py runs inside Blender, so it cannot be imported here),
+# items the browser may send: must match furniture.CALLS (blender/furniture.py runs inside Blender, so it cannot be imported here),
 # minus "model", whose argument is an asset file name
 ITEM_FNS = set(catalog.CATALOG) | {"shower2", "geyser", "kitchen_run", "chimney", "wall_cab2", "rug", "car",
                                    "outdoor_set", "bathtub", "round_rug", "armchair", "art", "mirror", "decor", "corner", "bed_end"}
