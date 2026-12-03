@@ -86,7 +86,11 @@ If you change `examples/make_sample.py`, run it to rewrite the PDF and keep its 
 **Pull requests**
 - The title says what the user gets. The description follows `.github/pull_request_template.md`.
 - Keep a refactor (moving or renaming code) and a behaviour change in separate pull requests. A refactor must build the sample to the same house: compare `meta.json` and the object list before and after.
-- Done means: `tests/run_all.sh` passes; `tests/test_site.mjs` passes after changes to `web/`, `server.py` or `blender/`; after changes to `blender/` or `furnish.py` you built the sample, walked it and put a screenshot in the pull request; `README.md` and this file are updated for a new file, API call or rule; new risky logic (a parser, geometry, a guard) has a test.
+- Done means: `tests/run_all.sh` passes; `tests/test_site.mjs` passes after changes to `web/`, the server's Python files or `blender/`; after changes to `blender/` or `furnish.py` you built the sample, walked it and put a screenshot in the pull request; `README.md` and this file are updated for a new file, API call or rule; new risky logic (a parser, geometry, a guard) has a test.
+- Screenshots: drag them into the pull request on GitHub, or from the command line commit them to the `pr-assets` branch
+  (never merged) and link `https://raw.githubusercontent.com/23f2005639/planTo3D/pr-assets/<file>`. Sample plan only.
+- Two open pull requests that change the same lines: make the second from the first's branch and open it with
+  `--base <first branch>`. GitHub moves it to `main` when the first is merged.
 - CI must be green. Merge only when the owner says "merge", with a merge commit: `gh pr merge <n> --merge --delete-branch`.
 
 **When something breaks in 3D**
