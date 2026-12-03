@@ -5,6 +5,7 @@ import re
 from collections import Counter
 
 import furnish
+import themes
 from catalog import CATALOG
 
 FLOOR_MAT = dict(dress="wood", bedroom="wood", toilet="bathtile", kitchen="marble", living="marble", dining="marble", puja="marble",
@@ -15,7 +16,7 @@ PAINTED = furnish.INDOOR | {"stair"}
 TILE_H = 7.0          # toilet walls are tiled to this height (gen.py builds them so), painted above
 VENT_MAX = 2.6
 LABELS = dict(shower2="Shower", geyser="Geyser", kitchen_run="Kitchen counter", chimney="Chimney", wall_cab2="Wall cabinet",
-              rug="Rug", car="Car", outdoor_set="Outdoor table set", bathtub="Bathtub", round_rug="Round rug")
+              rug="Rug", car="Car", outdoor_set="Outdoor table set", bathtub="Bathtub", round_rug="Round rug", **themes.SLOTS)
 
 
 def zone_at(f, x, y):
@@ -78,13 +79,14 @@ def wall_area(faces, h0, h1):
 def quantities(plan):
     H = plan.get("floor_height", 10.0)
     floors, finishes, openings, items = [], Counter(), Counter(), Counter()
+    T = themes.load(plan.get("theme"))
     for f in plan["floors"]:
         rooms = []
         for z in f["rooms"]:
             if z["type"] == "duct":
                 continue
             area = sum((r[1] - r[0]) * (r[3] - r[2]) for r in z["rects"])
-            fin = z.get("floor") or FLOOR_MAT.get(z["type"], "tile")
+            fin = z.get("floor") or T["floors"].get(z["type"]) or FLOOR_MAT.get(z["type"], "tile")     # as gen.py builds it
             finishes[fin] += area
             row = dict(name=room_name(z), type=z["type"], finish=fin, area=area, paint=0.0, tiles=0.0, ceiling=0.0)
             if z["type"] in PAINTED:
@@ -96,8 +98,11 @@ def quantities(plan):
             r = o["rect"]
             s, hd = opening_heights(f, o)
             openings[(o["type"], round(max(r[1] - r[0], r[3] - r[2]) * 4) / 4, hd - max(s, 0))] += 1
-        # a "model" item is a downloaded model: count it by its asset name ("potted_plant_01" -> "potted_plant")
-        items.update(re.sub(r"_\d+$", "", str(it["args"][0])) if it["fn"] == "model" else it["fn"] for it in furnish.floor_items(plan, f))
+        # a "model" item is a downloaded model: count it by its asset name ("potted_plant_01" -> "potted_plant");
+        # a piece of the theme by the theme's name for it ("Carved four-poster bed")
+        items.update(re.sub(r"_\d+$", "", str(it["args"][0])) if it["fn"] == "model" else
+                     themes.label(T, it["fn"]) if it["fn"] in themes.SLOTS and not it["kw"].get("piece") and T["slots"][it["fn"]] in themes.LIBRARY
+                     else it["fn"] for it in furnish.floor_items(plan, f))
         floors.append(dict(name=f.get("name", ""), rooms=rooms))
     return dict(
         floor_height=H, floors=floors, finishes=dict(finishes.most_common()),

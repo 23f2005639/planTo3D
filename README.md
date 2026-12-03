@@ -51,7 +51,7 @@ git clone <this repo> && cd planto3d
 ./run.sh                         # installs three.js, serves http://127.0.0.1:8080
 ```
 
-Open the page. It checks Blender, the PDF tools, the viewer library and the materials, and accepts a plan only when all four are in place. The textures and models (about 75 MB, CC0, from [Poly Haven](https://polyhaven.com)) are not in the repository: press **Download materials** on the page, or run `python3 fetch_assets.py`.
+Open the page. It checks Blender, the PDF tools, the viewer library and the materials, and accepts a plan only when all four are in place. The textures and models (about 150 MB, CC0, from [Poly Haven](https://polyhaven.com)) are not in the repository: press **Download materials** on the page, or run `python3 fetch_assets.py`.
 
 Then press **Try the sample plan**, or drop your own PDF on the page.
 
@@ -86,7 +86,9 @@ python server.py
 | | |
 |---|---|
 | **Review before building** | Detected walls, doors, windows and rooms drawn over your PDF. Click to change or delete, draw walls, add doors and windows, set the scale |
-| **Floor finish and wall paint** | Pick a room's floor (marble, wood, tiles, bathroom tiles, terracotta, concrete; Auto follows the room type) and one wall colour for the house. Saved in the plan as `room.floor` and `wall_color` (`#rrggbb`) |
+| **Interior themes** | Pick a theme on the review page: **Contemporary** (the look PlanTo3D always built), **Minimalist**, **Royal** (a European palace) or **Rustic farmhouse**. A theme sets the furniture, the decor (chandeliers, paintings, mirrors, an armchair, a clock or shelves, a bench at the foot of the bed), the colours of wood, fabrics, curtains, rugs and kitchen, and the floors and walls. Saved in the plan as `theme` |
+| **Your own themes** | **See and make themes** shows every theme's pieces as real renders. Make your own from any theme: choose each piece from the library of scanned models or the built-in ones, or use your own `.glb`, and set the colours and floors |
+| **Floor finish and wall paint** | Pick a room's floor (marble, wood, parquet, tiles, bathroom tiles, terracotta, concrete; Auto follows the theme, then the room type) and one wall colour for the house. Saved in the plan as `room.floor` and `wall_color` (`#rrggbb`); both win over the theme |
 | **Furniture on or off** | Untick **Furniture** for empty rooms |
 | **Move your furniture** | The **Furniture** tool on the review page shows each item: drag to move, turn it 90°, delete it, or add one from the list |
 | **Time estimate** | The build box shows about how long is left, learned from earlier builds on the same machine |
@@ -99,18 +101,22 @@ python server.py
 | **Screenshot** (P) | PNG of about 4K size |
 | **Record** (R) | Video of your walk as MP4 (browsers that record WebM are converted on the server; needs ffmpeg) |
 | **Tour** (G) | Walks itself from the entrance through every room and up the stairs, looks around in each, and records it as one video. Any key or click stops it |
-| **Your own furniture** | The Furniture models page shows each item and lets you replace it with your `.glb` model |
 | **Sample plan, delete** | "Try the sample plan" on the home page; every plan in the list has Delete |
 | **Quantities** | A printable sheet from the review page or the walkthrough: floor area per finish, wall paint (less doors and windows), ceiling, toilet wall tiles, a door and window schedule with sizes, and a furniture count. In m² and sq ft |
 | **Blender file** | The house as one `.blend` with every texture packed inside, in a zip |
 | **Website** | The walkthrough as a static website in a zip, to share without this server (see below) |
-| **Furniture models in the review page** | **Change furniture models** opens the furniture page in a window, so you can swap a model and then build |
 
-### Your own furniture
+### Interior themes
 
-| Furniture models page | A replaced sofa in a built house |
-|---|---|
-| ![Furniture page](docs/furniture.png) | ![Custom sofa](docs/custom_sofa.png) |
+![The same living room in Minimalist, Royal and Rustic farmhouse](docs/themes.jpg)
+
+<sub>The sample plan's living room in Minimalist, Royal and Rustic farmhouse, as the walkthrough shows it.</sub>
+
+| The Themes page |
+|---|
+| ![Themes page](docs/themes_page.jpg) |
+
+Most theme furniture is real scanned models from [Poly Haven](https://polyhaven.com) (CC0): the carved four-poster bed, chandeliers, gilded mirror and grandfather clock of Royal, the painted farmhouse cabinets and settee of Rustic, the oak side tables and globe lamps of Minimalist. Pieces Poly Haven does not have (the minimalist platform bed and wardrobe, the royal armoire and turned-leg table, the farmhouse bed and plank table) are drawn by `blender/gen.py` from photo textures. Where a model does not fit a room, the furniture rules use the built-in piece in the theme's colours instead.
 
 **Which renderer does what.** The walkthrough runs in the browser with three.js. Its light and shadows are computed once by Blender's Cycles engine and baked into light maps, so walking is smooth on any GPU but reflections and glossy highlights are not shown.
 
@@ -177,7 +183,9 @@ sequenceDiagram
 | `GET /web/edit.html?job={id}` | The review page |
 | `GET /api/jobs` | The 30 most recent plans |
 | `DELETE /api/jobs/{id}` | Delete a plan and its house |
-| `GET /api/furniture` | Replaceable items; `POST /api/furniture/{name}` (a `.glb`) replaces one, `DELETE` restores it |
+| `GET /api/themes` | The themes: built-in and your own, with their pieces, colours, floors and pictures, and what each piece may be |
+| `POST /api/themes` | Make your own theme: `{ label, slots, colours, floors, wall, tv }`; returns `{ id }`. `POST /api/themes/{id}` changes it, `DELETE` removes it |
+| `POST /api/themes/{id}/model/{slot}` | Your `.glb` for one piece of your own theme; `DELETE` goes back to the built-in piece |
 
 To let people correct the plan first, show `/web/edit.html?job={id}` in the iframe instead of building straight away.
 
@@ -197,7 +205,8 @@ detect.py          plan PDF -> plan JSON
 vector.py          PDF lines, curves, fills and words (poppler)
 furnish.py         furniture rules (pure Python)
 quantities.py      areas, paint, tiles, doors, windows and furniture counts (pure Python)
-catalog.py         furniture that can be replaced by your own models
+themes.py          interior themes: the model library, the built-in themes, checks for your own
+catalog.py         the built-in pieces' sizes and the preview row the Themes page photographs
 fetch_assets.py    downloads the CC0 textures, models and sky
 blender/           gen.py (build), bake.py (light maps), lib.py (parts), cinema.py (video renderer)
 web/               home, review and walkthrough pages

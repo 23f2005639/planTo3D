@@ -8,9 +8,11 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 sys.path[:0] = [ROOT, os.path.join(ROOT, "examples")]
 import make_sample as M  # noqa: E402
-import detect, server  # noqa: E402
+import detect, server, themes  # noqa: E402
 
 server.JOBS = tempfile.mkdtemp()          # never touch the real jobs folder
+themes.DIR, server.THUMBS = tempfile.mkdtemp(), tempfile.mkdtemp()     # nor the real themes and their pictures
+server.refresh_thumbs = lambda tid, again=True: None                    # (pictures need Blender)
 httpd = server.ThreadingHTTPServer(("127.0.0.1", 0), server.H)
 threading.Thread(target=httpd.serve_forever, daemon=True).start()
 URL = f"http://127.0.0.1:{httpd.server_port}"
@@ -113,6 +115,32 @@ try:
     server.run_detect(jid)
     assert "scan" in server.read_status(jid)["message"]
     print("ok   server: a cover sheet before the plan, a PDF without lines")
+
+    # interior themes: the built-in ones are listed and fixed; own ones are checked, take .glb models, and can be chosen
+    code, out = call("GET", "/api/themes")
+    out = json.loads(out)
+    assert code == 200 and {"contemporary", "minimalist", "royal", "rustic"} <= {t["id"] for t in out["themes"]}, out
+    assert "GothicBed_01" in out["choices"]["bed"]
+    for bad in (b"[]", b"{}", b'{"label": "x", "slots": {"bed": "../x"}}', b'{"label": "x", "colours": {"wood": "red"}}'):
+        assert call("POST", "/api/themes", bad)[0] == 400, bad
+    assert call("POST", "/api/themes/royal", b'{"label": "Mine"}')[0] == 400                 # built-in: not changed
+    code, out = call("POST", "/api/themes", b'{"label": "My Royal", "slots": {"bed": "GothicBed_01"}}')
+    tid = json.loads(out)["id"]
+    assert code == 200 and tid == "my-royal" and os.path.exists(os.path.join(themes.DIR, tid + ".json"))
+    assert json.loads(call("POST", "/api/themes", b'{"label": "My Royal"}')[1])["id"] == "my-royal-2"
+    assert call("POST", f"/api/themes/{tid}/model/sofa", b"not a glb")[0] == 400
+    assert call("POST", f"/api/themes/{tid}/model/sink", b"glTF")[0] == 404                 # not a slot
+    assert call("POST", "/api/themes/royal/model/sofa", b"glTF")[0] == 404                   # not your own theme
+    assert call("POST", f"/api/themes/{tid}/model/sofa", b"glTF\x02")[0] == 200
+    assert themes.load(tid)["slots"]["sofa"] == "upload" and os.path.exists(themes.upload_path(tid, "sofa"))
+    assert call("DELETE", f"/api/themes/{tid}/model/sofa")[0] == 200 and themes.load(tid)["slots"]["sofa"] == "@contemporary"
+    jid = job("detected")
+    for bad in (b'{"floors": [{}], "theme": "nope"}', b'{"floors": [{}], "theme": ["royal"]}', b'{"floors": [{}], "theme": "../x"}'):
+        assert call("POST", f"/api/jobs/{jid}/plan", bad)[0] == 400, bad
+    assert call("POST", f"/api/jobs/{jid}/plan", json.dumps({"floors": [{}], "theme": tid}).encode())[0] == 200
+    assert call("DELETE", "/api/themes/royal")[0] == 404
+    assert call("DELETE", f"/api/themes/{tid}")[0] == 200 and tid not in themes.custom_ids()
+    print("ok   server: interior themes")
 finally:
     httpd.shutdown()
     shutil.rmtree(server.JOBS)

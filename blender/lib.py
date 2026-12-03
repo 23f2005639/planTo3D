@@ -22,7 +22,7 @@ scene = bpy.context.scene
 scene.unit_settings.system = "METRIC"
 
 # ---------------------------------------------------------------- materials
-MATS = {}
+MATS, SPEC = {}, {}
 
 
 def tex_node(nt, path, non_color=False):
@@ -69,6 +69,9 @@ def mat(name, color=(0.8, 0.8, 0.8), rough=0.5, metal=0.0, tex=None, tile=1.0, a
         emit=0.0, tint=None, albedo=True, grey=False, image=None):
     """tile = metres covered by one texture repeat (UVs are written in metres / tile).
     grey: drop the photo's own colour so tint is the colour; image: a generated image as the albedo."""
+    if image is None:          # how it was made, so a theme can make it again in its own colour (gen.py repaint)
+        SPEC[name] = dict(color=color, rough=rough, metal=metal, tex=tex, tile=tile, alpha=alpha, emit=emit, tint=tint,
+                          albedo=albedo, grey=grey)
     m = bpy.data.materials.new(name)
     m.use_nodes = True
     nt = m.node_tree
@@ -163,6 +166,14 @@ mat("screen", (0.01, 0.01, 0.015), 0.05)
 mat("light", (1.0, 0.95, 0.85), 0.5, emit=6.0)
 mat("appliance", (0.8, 0.8, 0.82), 0.3, 0.8)
 mat("steel_brushed", rough=0.3, metal=0.9, image=_brushed(), tile=0.6)
+# the themes' own pieces (blender/gen.py repaints the coloured ones in a theme's colours)
+mat("parquet", rough=0.35, tex="herringbone_parquet", tile=1.4)                        # floor finish
+mat("matte_white", (0.9, 0.89, 0.87), 0.55)                                           # handleless doors
+mat("painted_wood", rough=0.7, tex="distressed_painted_planks", tile=1.6, grey=True, tint=(0.82, 0.86, 0.78))
+mat("painted_light", rough=0.7, tex="distressed_painted_planks", tile=1.6, grey=True, tint=(1.0, 0.98, 0.93))
+mat("raw_planks", rough=0.8, tex="dark_wooden_planks", tile=1.2)
+mat("linen_sofa", rough=0.95, tex="rough_linen", tile=0.5, grey=True, tint=(0.82, 0.8, 0.77))
+mat("quilt", rough=0.95, tex="gingham_check", tile=0.5, grey=True, tint=(0.75, 0.42, 0.36))
 
 # ---------------------------------------------------------------- geometry helpers
 COLL = {}
@@ -277,8 +288,24 @@ def load_model(name):
     for o in new:
         for c in list(o.users_collection):
             c.objects.unlink(o)
+        for m in {sl.material for sl in o.material_slots if sl.material and sl.material.use_nodes} if o.type == "MESH" else ():
+            glass_from_transmission(m)
     PROTO[name] = new
     return new
+
+
+def glass_from_transmission(m):
+    """scanned glass uses transmission, which the web viewer cannot show, and the glTF exporter can drop its map and
+    break the whole file: make it plain see-through glass instead"""
+    p = m.node_tree.nodes.get("Principled BSDF")
+    t = p and p.inputs.get("Transmission Weight")
+    if t and (t.is_linked or t.default_value > 0.5):
+        for link in list(t.links):
+            m.node_tree.links.remove(link)
+        t.default_value = 0.0
+        p.inputs["Alpha"].default_value = 0.25
+        if hasattr(m, "surface_render_method"):
+            m.surface_render_method = "BLENDED"
 
 
 def place(name, x, y, rot=0, z=0.0, scale=1.0, collide=True):
@@ -323,9 +350,10 @@ def group(name, boxes, x, y, rot=0, bevel=0.0, collide=True, z=0.0, seg=2):
 
 
 # rot convention for procedural items: 0 -> front faces -y, 90 -> +x, 180 -> +y, 270 -> -x
-def bed(x, y, rot, w=5.0, l=6.6, blanket="throw", panel=None):
-    """upholstered bed made up with sheet, duvet, a throw and pillows. blanket: material of the throw at the foot.
-    panel: width of the wood panel on the wall behind the bed (default bed + 1.8 ft each side; 0 = none)"""
+def bed(x, y, rot, w=5.0, l=6.6, blanket="throw", panel=None, style="contemporary"):
+    """bed made up with sheet, duvet, a throw and pillows. blanket: material of the throw at the foot.
+    panel: width of the wood panel on the wall behind the bed (default bed + 1.8 ft each side; 0 = none)
+    style: contemporary (upholstered, tufted headboard), low (oak platform, slab headboard), farmhouse (painted planks)"""
     hw = w / 2
     yb, yf = l / 2, -l / 2                      # head (back) at +y local
     hp = hw + 1.8 if panel is None else panel / 2
@@ -336,32 +364,90 @@ def bed(x, y, rot, w=5.0, l=6.6, blanket="throw", panel=None):
         blanket = "throw"
     seed = round(x * 7 + y * 13)
     r = item("bed", x, y, rot)
-    p_box(r, "bed_plinth", w - 0.5, l - 0.8, 0.3, "black", (0, -0.2, 0), bevel=0.01)
-    p_box(r, "bed_base", w, l - 0.35, 0.75, "teak", (0, -0.175, 0.3), bevel=0.05)
-    p_box(r, "headboard_back", w + 0.3, 0.15, 3.9, "teak", (0, yb - 0.1, 0), bevel=0.03)
-    n = max(3, round((w + 0.3) / 0.9))          # channel-tufted upholstered headboard
-    cw = (w + 0.3) / n
-    for i in range(n):
-        p_soft(r, "headboard", cw - 0.02, 0.4, 2.9, "velvet_head", (-(w + 0.3) / 2 + cw * (i + 0.5), yb - 0.37, 0.95),
-               r=0.17)
-    p_soft(r, "mattress", w - 0.15, l - 0.55, 0.75, "sheet", (0, -0.225, 1.05), r=0.12)
-    p_drape(r, "duvet", -hw + 0.08, hw - 0.08, yf + 0.1, yb - 2.1, 1.86, 0.85, "duvet", "xXy", thick=0.06, seed=seed)
-    p_soft(r, "duvet_fold", w - 0.1, 0.55, 0.3, "duvet", (0, yb - 2.1, 1.72), r=0.14)
-    p_drape(r, "throw", -hw, hw, yf + 0.3, yf + 1.7, 1.94, 1.0, blanket, "xX", thick=0.04, seed=seed)
+    dz = 0.0                                     # mattress height against the contemporary bed's
+    if style == "low":                           # oak platform on a recessed plinth, slab headboard
+        dz = -0.35
+        p_box(r, "bed_plinth", w - 0.8, l - 1.2, 0.18, "black", (0, -0.3, 0), bevel=0.01)
+        p_box(r, "bed_base", w + 0.5, l + 0.1, 0.52, "teak", (0, -0.05, 0.18), bevel=0.03)
+        p_box(r, "headboard", w + 0.5, 0.22, 3.0, "teak", (0, yb - 0.11, 0), bevel=0.03)
+    elif style == "farmhouse":                   # painted posts, plank head- and footboard, side rails
+        for sx in (-1, 1):
+            p_box(r, "bed_post", 0.32, 0.32, 4.3, "painted_light", (sx * (hw + 0.05), yb - 0.16, 0), bevel=0.04)
+            p_box(r, "bed_post", 0.32, 0.32, 2.7, "painted_light", (sx * (hw + 0.05), yf + 0.16, 0), bevel=0.04)
+            p_box(r, "bed_rail", 0.18, l - 0.6, 0.55, "painted_light", (sx * (hw - 0.02), -0.05, 0.6), bevel=0.02)
+        for yy, top in ((yb - 0.16, 3.9), (yf + 0.16, 2.3)):
+            n = max(4, round(w / 0.55))
+            for i in range(n):                   # vertical planks with a hairline gap
+                p_box(r, "bed_plank", w / n - 0.03, 0.12, top - 0.9, "painted_light", (-hw + w * (i + 0.5) / n, yy, 0.9), bevel=0.01)
+            p_box(r, "bed_cap", w + 0.6, 0.26, 0.16, "painted_light", (0, yy, top), bevel=0.03)
+        p_box(r, "bed_base", w - 0.1, l - 0.7, 0.45, "painted_light", (0, -0.05, 0.6), bevel=0.02)
+        if blanket == "throw":
+            blanket = "quilt"
+    else:
+        p_box(r, "bed_plinth", w - 0.5, l - 0.8, 0.3, "black", (0, -0.2, 0), bevel=0.01)
+        p_box(r, "bed_base", w, l - 0.35, 0.75, "teak", (0, -0.175, 0.3), bevel=0.05)
+        p_box(r, "headboard_back", w + 0.3, 0.15, 3.9, "teak", (0, yb - 0.1, 0), bevel=0.03)
+        n = max(3, round((w + 0.3) / 0.9))          # channel-tufted upholstered headboard
+        cw = (w + 0.3) / n
+        for i in range(n):
+            p_soft(r, "headboard", cw - 0.02, 0.4, 2.9, "velvet_head", (-(w + 0.3) / 2 + cw * (i + 0.5), yb - 0.37, 0.95),
+                   r=0.17)
+    p_soft(r, "mattress", w - 0.15, l - 0.55, 0.75, "sheet", (0, -0.225, 1.05 + dz), r=0.12)
+    p_drape(r, "duvet", -hw + 0.08, hw - 0.08, yf + 0.1, yb - 2.1, 1.86 + dz, 0.85, "duvet", "xXy", thick=0.06, seed=seed)
+    p_soft(r, "duvet_fold", w - 0.1, 0.55, 0.3, "duvet", (0, yb - 2.1, 1.72 + dz), r=0.14)
+    p_drape(r, "throw", -hw, hw, yf + 0.3, yf + 1.7, 1.94 + dz, 1.0, blanket, "xX", thick=0.04, seed=seed)
     pw, xs = (w - 0.6, (0,)) if w < 4 else (hw - 0.3, (-w / 4, w / 4))
     for px in xs:                                # sleeping pillows leaning on the headboard
-        p_soft(r, "pillow", pw, 0.55, 1.35, "sheet", (px, yb - 0.95, 1.75), (-18, 0, 0), r=0.26)
+        p_soft(r, "pillow", pw, 0.55, 1.35, "sheet", (px, yb - 0.95, 1.75 + dz), (-18, 0, 0), r=0.26)
     if w >= 4:                                   # cushions in front of them
         for k, s in enumerate((-1, 1)):
-            p_soft(r, "cushion", 1.25, 0.4, 1.25, "jacquard", (s * (w / 4 - 0.1), yb - 1.45, 1.8), (-22, 0, s * 6), r=0.2)
-        p_soft(r, "cushion", 1.1, 0.35, 0.8, "boucle", (0, yb - 1.6, 1.8), (-15, 0, 0), r=0.16)
+            p_soft(r, "cushion", 1.25, 0.4, 1.25, "jacquard", (s * (w / 4 - 0.1), yb - 1.45, 1.8 + dz), (-22, 0, s * 6), r=0.2)
+        p_soft(r, "cushion", 1.1, 0.35, 0.8, "boucle", (0, yb - 1.6, 1.8 + dz), (-15, 0, 0), r=0.16)
     return done(r)
 
 
-def wardrobe(x, y, rot, w=6.0, d=2.0, h=7.0):
-    hw = w / 2
-    b = [(-hw, hw, -d / 2 + 0.05, d / 2, 0, h, "laminate_w")]
+def wardrobe(x, y, rot, w=6.0, d=2.0, h=7.0, style="contemporary"):
+    """style: contemporary (oak, steel bar handles), flat (handleless white), classic (walnut armoire: plinth, cornice,
+    raised panels, brass knobs), farmhouse (painted plank doors, iron hinges and latches)"""
+    hw, f = w / 2, -d / 2                        # f: the door face
     n = max(2, round(w / 1.5))
+    if style == "flat":
+        b = [(-hw, hw, f + 0.05, d / 2, 0.25, h, "matte_white"), (-hw + 0.1, hw - 0.1, f + 0.12, d / 2, 0, 0.25, "black")]
+        for i in range(n):
+            x0 = -hw + w * i / n
+            b.append((x0 + 0.01, x0 + w / n - 0.01, f, f + 0.05, 0.27, h - 0.02, "matte_white"))
+        return group("wardrobe", b, x, y, rot, bevel=0.005)
+    if style == "classic":
+        b = [(-hw, hw, f + 0.1, d / 2, 0.5, h - 0.45, "teak"),
+             (-hw - 0.08, hw + 0.08, f - 0.02, d / 2, 0, 0.5, "teak"),               # plinth
+             (-hw - 0.05, hw + 0.05, f, d / 2, h - 0.45, h - 0.25, "teak"),          # cornice, stepping out
+             (-hw - 0.15, hw + 0.15, f - 0.12, d / 2, h - 0.25, h - 0.12, "teak"),
+             (-hw - 0.22, hw + 0.22, f - 0.18, d / 2, h - 0.12, h, "teak")]
+        for i in range(n):
+            x0, x1 = -hw + w * i / n + 0.03, -hw + w * (i + 1) / n - 0.03
+            b.append((x0, x1, f + 0.02, f + 0.1, 0.55, h - 0.5, "teak"))             # door
+            for z0, z1 in ((0.85, 3.2), (3.55, h - 0.8)):                            # raised panels
+                b.append((x0 + 0.22, x1 - 0.22, f - 0.03, f + 0.02, z0, z1, "teak"))
+            kx = x1 - 0.2 if i % 2 == 0 else x0 + 0.2
+            b.append((kx - 0.06, kx + 0.06, f - 0.12, f - 0.03, 3.3, 3.42, "brass"))  # knob
+        return group("wardrobe", b, x, y, rot, bevel=0.02)
+    if style == "farmhouse":
+        b = [(-hw, hw, f + 0.1, d / 2, 0.35, h - 0.3, "painted_wood"),
+             (-hw - 0.05, hw + 0.05, f + 0.02, d / 2, 0, 0.35, "painted_wood"),
+             (-hw - 0.12, hw + 0.12, f - 0.06, d / 2, h - 0.3, h, "painted_wood")]
+        for i in range(n):
+            x0, x1 = -hw + w * i / n + 0.03, -hw + w * (i + 1) / n - 0.03
+            k = max(2, round((x1 - x0) / 0.45))
+            for j in range(k):                                                         # tongue-and-groove planks
+                b.append((x0 + (x1 - x0) * j / k + 0.01, x0 + (x1 - x0) * (j + 1) / k - 0.01, f + 0.02, f + 0.1, 0.4, h - 0.35, "painted_wood"))
+            for z in (0.8, h - 1.0):                                                   # battens and iron strap hinges
+                b.append((x0 + 0.05, x1 - 0.05, f - 0.02, f + 0.02, z, z + 0.3, "painted_wood"))
+                hx0, hx1 = (x0, x0 + 0.7) if i % 2 == 0 else (x1 - 0.7, x1)
+                b.append((hx0, hx1, f - 0.05, f - 0.02, z + 0.1, z + 0.2, "iron"))
+            lx = x1 - 0.15 if i % 2 == 0 else x0 + 0.15
+            b.append((lx - 0.04, lx + 0.04, f - 0.14, f - 0.02, 3.2, 3.9, "iron"))   # latch handle
+        return group("wardrobe", b, x, y, rot, bevel=0.01)
+    b = [(-hw, hw, -d / 2 + 0.05, d / 2, 0, h, "laminate_w")]
     for i in range(n):
         x0 = -hw + w * i / n
         b.append((x0 + 0.03, x0 + w / n - 0.03, -d / 2, -d / 2 + 0.05, 0.3, h - 0.05, "laminate_w"))
@@ -427,6 +513,7 @@ mat("mirror", (0.96, 0.96, 0.96), 0.0, 1.0)
 mat("black_glass", (0.01, 0.01, 0.012), 0.04)
 mat("brass", (0.85, 0.62, 0.28), 0.25, 1.0)
 mat("cast_iron", (0.03, 0.03, 0.03), 0.55, 0.6)
+mat("iron", (0.04, 0.04, 0.04), 0.5, 0.7)
 mat("quartz", rough=0.12, tex="marble_01", tile=1.4, tint=(1.0, 0.98, 0.95))
 mat("towel", rough=1.0, tex="cotton_jersey", tile=0.3, tint=(0.55, 0.62, 0.68))
 mat("led", (1.0, 0.86, 0.66), 0.5, emit=8.0)

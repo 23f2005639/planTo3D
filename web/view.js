@@ -324,8 +324,7 @@ function drawMap(lv) {
 
 // ---- finishes (F): another wall colour, or another floor for the room you stand in, tried on at once. The light stays
 // as it was baked for the old finish until the next build; Save puts the choice in the plan for that build.
-const FIN = { marble: 'Marble', wood: 'Wood', tile: 'Tiles', bathtile: 'Bathroom tiles', terracotta: 'Terracotta', concrete: 'Concrete' };
-const WALL0 = '#efe7da';            // edit.js WALL: the build's own white, saved as no wall_color
+const FIN = { marble: 'Marble', wood: 'Wood', parquet: 'Parquet', tile: 'Tiles', bathtile: 'Bathroom tiles', terracotta: 'Terracotta', concrete: 'Concrete' };
 const finTex = {}, chosen = { floors: {} };     // floors: '<level>_<room index in the plan>' -> finish
 let finRoom;
 const finLoad = (n) => (finTex[n] ||= texLoader.loadAsync(base + meta.finishes[n].file).then((t) => {
@@ -376,8 +375,7 @@ $('fsave').onclick = async () => {
       if (z?.type !== floors[lv].rooms.find((q) => q.i === i).type) throw new Error('The plan was changed after this build: choose floors on the review page.');
       z.floor = n;
     }
-    if (chosen.wall === WALL0) delete plan.wall_color;
-    else if (chosen.wall) plan.wall_color = chosen.wall;
+    if (chosen.wall) plan.wall_color = chosen.wall;      // (pinned even if it is the theme's own: you picked it)
     const r = await fetch(`/api/jobs/${job}/plan`, { method: 'POST', body: JSON.stringify(plan) }), j = await r.json();
     if (!r.ok) throw new Error(j.error);
     $('fmsg').textContent = 'Saved. Build again on the review page to bake the light for it.';

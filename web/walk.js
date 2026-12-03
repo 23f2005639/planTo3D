@@ -23,8 +23,12 @@ export function levelOf(meta, z) {
   return lv;
 }
 
+// what stops you at height z: a storey's walls, or on the terrace the parapet and stair cabin (meta.roof; houses
+// built before it had none and use the top storey's walls)
+export const blockLevel = (meta, z) => (meta.roof && z >= meta.roof_z - 0.3 ? meta.floors.length : levelOf(meta, z));
+
 export function blockedAt(meta, lv, x, y) {
-  const f = meta.floors[lv];
+  const f = lv === meta.floors.length ? meta.roof : meta.floors[lv];
   if (!f) return false;
   for (const rs of [f.colliders, f.windows || []]) for (const r of rs) {      // (houses built before windows blocked have no windows)
     const cx = Math.max(r[0], Math.min(x, r[1])), cy = Math.max(r[2], Math.min(y, r[3]));
@@ -73,7 +77,7 @@ export function move(meta, p, dx, dy) {
     const nx = p.x + ddx, ny = p.y + ddy;
     const g = groundNear(meta, nx, ny, p.z);
     if (g === null) continue;
-    if (blockedAt(meta, levelOf(meta, Math.max(g, p.z) - 0.05), nx, ny)) continue;
+    if (blockedAt(meta, blockLevel(meta, Math.max(g, p.z) - 0.05), nx, ny)) continue;
     p.x = nx; p.y = ny; p.z = g;
   }
   return p;

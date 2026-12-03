@@ -8,9 +8,12 @@ const ZCOL = { bedroom: '#c8a2c8', toilet: '#8fc7e8', kitchen: '#f2c48d', living
   wash: '#a8d5c2', store: '#bbb', study: '#b8c9a0', passage: '#d9d2c3', balcony: '#b6dfa0', garden: '#7fc97f', open: '#9fd8d0',
   parking: '#c9c9d6', yard: '#cfe6b8', stair: '#c49a6c', room: '#dcdcdc', duct: '#999', dress: '#e3d2b8' };
 // room.floor: material names in blender/lib.py (server.py FINISHES checks them); no value = by room type
-const FINISH = { '': 'Auto (by room type)', marble: 'Marble', wood: 'Wood', tile: 'Tiles', bathtile: 'Bathroom tiles',
-  terracotta: 'Terracotta', concrete: 'Concrete' };
-const WALL = '#efe7da';      // lib.py's warm white in sRGB: choosing it drops plan.wall_color, so the build is as before
+const FINISH = { '': 'Auto (theme, room type)', marble: 'Marble', wood: 'Wood', parquet: 'Parquet', tile: 'Tiles',
+  bathtile: 'Bathroom tiles', terracotta: 'Terracotta', concrete: 'Concrete' };
+const WALL = '#efe7da';      // lib.py's warm white in sRGB
+let themes = [];             // from /api/themes: the theme's own wall colour is the default one
+// the wall colour the build uses without plan.wall_color: choosing it drops wall_color, so the build is as before
+const wall0 = () => themes.find((t) => t.id === (plan.theme || 'contemporary'))?.wall || WALL;
 const D = 100 / 72;          // page image px per PDF point
 let plan, fi = 0, sel = null, tool = 'select', img = {}, history = [];
 let view = { k: 10, ox: 40, oy: 600 };
@@ -47,8 +50,25 @@ async function load() {
   }
   $('fh').value = plan.floor_height;
   $('furn').checked = plan.furnish !== false;
+  await loadThemes();
   fit(); ui();
 }
+async function loadThemes() {
+  themes = (await fetch('/api/themes').then((r) => r.json())).themes;
+  if (plan.theme && !themes.some((t) => t.id === plan.theme)) delete plan.theme;     // deleted: the server would refuse the plan
+  $('theme').replaceChildren(...themes.map((t) => new Option(t.label, t.id)));
+  $('theme').value = themes.some((t) => t.id === plan.theme) ? plan.theme : 'contemporary';
+}
+$('theme').onchange = (e) => {
+  const edited = plan.floors.filter((f) => f.items).length;
+  // furniture moved on the review page was sized for the old theme: start again from the new one's, if wanted
+  if (edited && confirm(`You changed the furniture on ${edited} floor${edited > 1 ? 's' : ''}. Start again from the new theme's furniture there?`)) {
+    snapshot();
+    plan.floors.forEach((f) => delete f.items);
+  }
+  if (e.target.value === 'contemporary') delete plan.theme; else plan.theme = e.target.value;
+  if (tool === 'furniture') loadFurniture(); else { auto = null; ui(); }
+};
 // playful words while Blender works, with the time left beside them
 const WORDS = ['Raising walls', 'Laying bricks', 'Squaring corners', 'Hanging doors', 'Polishing windows', 'Pouring floors',
   'Mixing paint', 'Tiling bathrooms', 'Measuring twice', 'Switching on lamps', 'Chasing shadows', 'Baking sunlight', 'Sweeping up'];
@@ -112,7 +132,8 @@ const items = () => (ready() ? F().items || auto[fi] || [] : []);
 // the first edit on a floor copies the rules' list into the plan: from then on the build uses exactly that list
 function own() { snapshot(); return (F().items ??= structuredClone(auto[fi] || [])); }
 // kitchen runs, wall cabinets, rugs and the hood are placed from wall coordinates: they can only be deleted
-const movable = (it) => it.args.length === 3 && it.args.every((v) => typeof v === 'number') && it.box[1] > it.box[0];
+// (a theme's wall pieces and the decor on a unit hang or stand at a height that belongs to their place: delete only)
+const movable = (it) => it.args.length === 3 && it.args.every((v) => typeof v === 'number') && it.box[1] > it.box[0] && !('z' in it.kw);
 function itemRect(it) {        // the wall cabinets and the hood have no footprint: drawn from their own coordinates
   if (it.box[1] > it.box[0]) return it.box;
   const a = it.args;
@@ -241,7 +262,8 @@ function ui() {
   document.querySelectorAll('#tabs button').forEach((b, i) => b.classList.toggle('on', i === fi));
   const f = F();
   $('fname').value = f.name;
-  $('wc').value = plan.wall_color || WALL;
+  $('wc').value = plan.wall_color || wall0();
+  $('theme').value = themes.some((t) => t.id === plan.theme) ? plan.theme : 'contemporary';     // (also after an undo)
   document.querySelectorAll('#paint .sw').forEach((b) => b.classList.toggle('on', b.dataset.c === $('wc').value));
   const src = f.scale_source || plan.scale_source;
   $('scale').textContent = `${plan.floors.length} floor${plan.floors.length > 1 ? 's' : ''} · scale ${src === 'labels'
@@ -304,7 +326,7 @@ function ui() {
   draw();
 }
 $('fname').oninput = (e) => { F().name = e.target.value; document.querySelectorAll('#tabs button')[fi].textContent = e.target.value; };
-function paint(c) { if ((plan.wall_color || WALL) === c) return; snapshot(); if (c === WALL) delete plan.wall_color; else plan.wall_color = c; ui(); }
+function paint(c) { if ((plan.wall_color || wall0()) === c) return; snapshot(); if (c === wall0()) delete plan.wall_color; else plan.wall_color = c; ui(); }
 document.querySelectorAll('#paint .sw').forEach((b) => { b.style.background = b.dataset.c; b.onclick = () => paint(b.dataset.c); });
 $('wc').onchange = (e) => paint(e.target.value);
 $('fh').onchange = (e) => { plan.floor_height = Math.max(8, Math.min(14, +e.target.value || 10)); };
@@ -459,6 +481,10 @@ $('qty').onclick = async () => {        // saved first: the sheet is worked out 
   if (w) w.location = `/web/quantities.html?job=${job}`;
 };
 $('models').onclick = () => {           // the furniture page, inside this one: replace a model, then build
-  $('modelsframe').src = '/web/furniture.html?embed';
+  $('modelsframe').src = '/web/themes.html?embed';
   $('modelsdlg').showModal();
+};
+$('modelsdlg').onclose = async () => {   // a theme made or changed there shows up in the list
+  await loadThemes();
+  if (tool === 'furniture') loadFurniture();
 };
