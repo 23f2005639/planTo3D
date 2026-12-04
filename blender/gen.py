@@ -332,7 +332,11 @@ for k, f in enumerate(floors):
         mesh_from_boxes("plinth", [(bb[0] - 0.2, bb[1] + 0.2, bb[2] - 0.2, bb[3] + 0.2, -0.6, -0.02, "concrete")])
     else:
         prev = floors[k - 1]
-        holes += [(*r, -9, 99) for zn in prev["rooms"] if zn["type"] in OPEN_SKY for r in zn["rects"]]
+        # open only where it is open on both storeys: a court over a room is that room's ceiling, a room over a
+        # court stands on the slab
+        rooms = lambda fl: [(*r, -9, 99) for zn in fl["rooms"] if zn["type"] not in OPEN_SKY for r in zn["rects"]]
+        holes = subtract_all(holes, rooms(prev)) + subtract_all(
+            [(*r, -9, 99) for zn in prev["rooms"] if zn["type"] in OPEN_SKY for r in zn["rects"]], rooms(f))
         sb = stair_box_prev
         if sb:
             holes.append((*sb, -9, 99))
