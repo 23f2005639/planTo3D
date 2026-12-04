@@ -290,7 +290,7 @@ function ui() {
     if (ready()) P.appendChild(addBox());
     draw(); return;
   }
-  if (!sel) { P.innerHTML = `<h3>Selection</h3><p class="muted" style="font-size:13px">${f.walls.length} walls, ${f.openings.length} openings, ${f.rooms.length} rooms</p>`; draw(); return; }
+  if (!sel) { P.innerHTML = `<p class="muted" style="font-size:13px;margin:0">This floor: ${f.walls.length} walls, ${f.openings.length} openings, ${f.rooms.length} rooms</p>`; draw(); return; }
   const h = document.createElement('div');
   if (sel.kind === 'wall') {
     const w = f.walls[sel.i];
