@@ -200,7 +200,9 @@ disk does not load the viewer's modules. Recordings there are saved as the brows
 ## Project layout
 
 ```
-server.py          web server and build queue (standard library only)
+server.py          web server: the HTTP routes (standard library only)
+jobs.py            a plan's job folder, the build queue, exports
+theme_store.py     your own themes and the pictures of their pieces
 detect.py          plan PDF -> plan JSON
 vector.py          PDF lines, curves, fills and words (poppler)
 furnish.py         furniture rules (pure Python)
@@ -225,7 +227,7 @@ tests/run_all.sh                                   # detector on the sample, qua
 CHROME=/path/to/chromium node tests/test_site.mjs examples/sample_plan.pdf http://127.0.0.1:8080
 ```
 
-GitHub Actions runs `tests/run_all.sh` on every push to `main` and every pull request (`.github/workflows/tests.yml`); it has no Blender, so run `test_site.mjs` yourself after changes to `web/`, `server.py` or `blender/`.
+GitHub Actions runs `tests/run_all.sh` on every push to `main` and every pull request (`.github/workflows/tests.yml`); it has no Blender, so run `test_site.mjs` yourself after changes to `web/`, `server.py`, `jobs.py`, `theme_store.py` or `blender/`.
 
 `test_site.mjs` drives a real headless browser against a running server (about 2 min, one draft build): upload page, Furniture box, build box, screenshot, recording, map and top view. `tests/test_detect.py` scores the detector on the private drawings and is skipped unless `PLANTO3D_FIXTURES` points at them.
 
