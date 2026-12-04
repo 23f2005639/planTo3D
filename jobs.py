@@ -11,7 +11,7 @@ BUILD_TIMEOUT = 2 * 3600        # seconds; a high-quality build of a large house
 ID = re.compile(r"^[a-f0-9]{12}$")
 # raise ENGINE when a change to the build (blender/, furnish.py, themes.py) fixes or changes what a house looks like:
 # houses built before it are then marked out of date in the review page and the walkthrough
-ENGINE = 1
+ENGINE = 2
 import catalog, detect, fetch_assets, furnish, themes  # noqa: E402
 
 os.makedirs(JOBS, exist_ok=True)
