@@ -76,6 +76,7 @@ It builds without baking (about 20 s a house) and compares every Blender object 
 - **A new theme:** an entry in `themes.THEMES`. Furniture rules read only sizes from it (`Room.sizes`), so a model that does not fit falls back to the built-in piece in the theme's colours. Check it with `tests/test_themes.py` and look at a build: rules can be right and a room still look wrong.
 - **A new built-in piece style:** a `style=` branch in its builder, listed in `themes.STYLES`. New materials go in `lib.py`; a coloured one goes in `PAINT` in `gen.py` so themes repaint it.
 - **A new room type:** add its keywords to `ROOM_TYPES` in `detect.py`, a rule in `furnish.py`, a floor material in `quantities.py` (`FLOOR_MAT`, and `INDOOR` in `furnish.py`), and a colour in `web/edit.js` (`TYPES`, `ZCOL`).
+- **A change to what a house looks like** (anything in `blender/`, `furnish.py` or a theme that changes a build): raise `ENGINE` in `jobs.py`, so houses built before it are marked out of date.
 - **A detector fix:** make it general, not a special case for one drawing. Check the sample still passes. The scores on real drawings need private fixtures (`PLANTO3D_FIXTURES`) that are not in the repository.
 - **A new API call:** add it in `server.py` (`do_GET` / `do_POST` / `do_DELETE`), and to the table in `README.md`.
 - **A new texture or model:** add its Poly Haven name to `fetch_assets.py`; never commit asset files.

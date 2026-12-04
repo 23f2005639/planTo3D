@@ -1,7 +1,7 @@
 """The server's guards, without Blender: files outside the web folders stay hidden, a plan that is being read or built
 cannot be changed or deleted, bad request bodies get an answer, furniture from the review page reaches Blender only
 as known items with plain values, the website zip holds the viewer and the house only, and a cover sheet before the
-plan is not taken for a scan.  python3 tests/test_server.py"""
+plan is not taken for a scan, and a house built before the build last changed is marked out of date.  python3 tests/test_server.py"""
 import json, os, shutil, subprocess, sys, tempfile, threading, urllib.error, urllib.request, zipfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -141,6 +141,15 @@ try:
     assert call("DELETE", "/api/themes/royal")[0] == 404
     assert call("DELETE", f"/api/themes/{tid}")[0] == 200 and tid not in themes.custom_ids()
     print("ok   server: interior themes")
+
+    # a house built before the build last changed is out of date; before a build, each quality says how long it takes
+    old, new = job("done"), job("done")
+    jobs.status(new, engine=jobs.ENGINE, quality="high", build_seconds=300, floors=["G"])
+    get = lambda jid: json.loads(call("GET", f"/api/jobs/{jid}")[1])
+    assert get(old)["outdated"] and not get(new)["outdated"]
+    assert get(old)["eta"]["high"] == 300           # the last high-quality build here, scaled by storeys (1 + the site)
+    assert "outdated" not in get(job("building"))
+    print("ok   server: out-of-date houses, build estimates")
 finally:
     httpd.shutdown()
     shutil.rmtree(jobs.JOBS)

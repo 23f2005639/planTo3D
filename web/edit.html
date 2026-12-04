@@ -35,6 +35,7 @@
   #bspin path { stroke-dasharray: 100; animation: drawhouse 2.6s ease-in-out infinite; }      /* drawn, held, wiped away */
   @keyframes drawhouse { 0% { stroke-dashoffset: 100; } 55%, 72% { stroke-dashoffset: 0; } 100% { stroke-dashoffset: -100; } }
   @media (prefers-reduced-motion: reduce) { #bspin path { animation: none; } }
+  .note { font-size: 13px; margin: 6px 0 0; padding: 8px 10px; border-radius: 6px; background: color-mix(in srgb, var(--accent) 12%, transparent); }
   #wait { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: var(--bg); flex-direction: column; gap: 10px; padding: 16px; text-align: center; }
   @media (max-width: 760px) { main { flex-direction: column; } aside { width: auto; max-height: 45vh; border-left: 0; border-top: 1px solid var(--line); } }
 </style>
@@ -103,7 +104,9 @@
       <h3 id="bhead">3D build<span id="beta"></span></h3>
       <div class="bar"><i id="bbar"></i></div>
       <p id="bfun" hidden><svg id="bspin" viewBox="0 0 24 24" aria-hidden="true"><path pathLength="100" d="M3 11 12 3l9 8M5 9.5V21h14V9.5M10 21v-6h4v6"/></svg><span id="bword"></span></p>
+      <p id="belapsed" class="muted" style="font-size:13px;margin:4px 0 0"></p>
       <p id="bmsg" class="muted" style="font-size:13px;margin-top:4px"></p>
+      <p id="bold" class="note" hidden>Built before the latest fixes. Press <b>Build 3D</b> to update this house.</p>
       <a class="btn" id="open" hidden>Open walkthrough</a>
     </div>
   </aside>

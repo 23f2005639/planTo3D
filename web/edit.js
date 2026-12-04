@@ -88,7 +88,20 @@ function funWords(on) {
   fun = setInterval(next, 2800);
 }
 const secs = (s) => (s >= 90 ? `${Math.round(s / 60)} min` : `${s} s`);
+const clock = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+let tick = null;     // the elapsed time counts every second between the server's answers
 function buildStatus(st) {
+  if (st.eta) {      // before a build: how long each quality takes here, from the last builds on this machine
+    $('quality').options[0].text = `Draft · about ${secs(st.eta.draft)}`;
+    $('quality').options[1].text = `High quality · about ${secs(st.eta.high)}`;
+  }
+  clearInterval(tick);
+  if (st.stage === 'building' && st.elapsed != null) {
+    const t0 = Date.now() - st.elapsed * 1000;
+    const show = () => { $('belapsed').textContent = `${clock(Math.round((Date.now() - t0) / 1000))} elapsed`; };
+    show();
+    tick = setInterval(show, 1000);
+  } else $('belapsed').textContent = '';
   if (!['queued', 'building', 'done', 'failed'].includes(st.stage)) return;
   $('buildbox').hidden = false;
   $('bbar').style.width = (st.progress || 0) + '%';
@@ -99,6 +112,7 @@ function buildStatus(st) {
   const step = st.stage === 'building' && !/cooling/.test(st.message) ? '' : st.message;     // Blender's step names stay out of sight
   $('bmsg').textContent = st.stage === 'failed' ? `Failed: ${st.message}` : [step, took].filter(Boolean).join(' · ');
   $('bmsg').className = st.stage === 'failed' ? 'err' : 'muted';
+  $('bold').hidden = !st.outdated;
   $('open').hidden = st.stage !== 'done';
   $('open').href = `/web/view.html?job=${job}`;
   $('build').disabled = ['queued', 'building'].includes(st.stage);
