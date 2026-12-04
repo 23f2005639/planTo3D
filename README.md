@@ -208,7 +208,7 @@ quantities.py      areas, paint, tiles, doors, windows and furniture counts (pur
 themes.py          interior themes: the model library, the built-in themes, checks for your own
 catalog.py         the built-in pieces' sizes and the preview row the Themes page photographs
 fetch_assets.py    downloads the CC0 textures, models and sky
-blender/           gen.py (build), bake.py (light maps), lib.py (parts), cinema.py (video renderer)
+blender/           gen.py (build), furniture.py (pieces), bake.py (light maps), lib.py (materials, meshes), cinema.py (video renderer)
 web/               home, review and walkthrough pages
 examples/          sample_plan.pdf, its generator, embed.html
 tests/             detector, furniture, walking and browser tests

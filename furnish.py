@@ -1,8 +1,8 @@
 """Rule-based furniture layout (no ML): for each detected room zone pick items for its type and place them against
 real walls, away from doors, windows (for tall items), each other, and other rooms.
-Pure python so it can be tested without Blender. Units: feet. Output items are calls into blender/lib.py.
+Pure python so it can be tested without Blender. Units: feet. Output items are calls into blender/furniture.py.
 
-Rotation (lib.py convention): 0 = item front faces -y (back to a wall on +y), 90 = +x, 180 = +y, 270 = -x.
+Rotation (furniture.py convention): 0 = item front faces -y (back to a wall on +y), 90 = +x, 180 = +y, 270 = -x.
 """
 import math
 

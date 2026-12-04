@@ -1,7 +1,7 @@
 """plan JSON -> furnished 3D house -> baked lighting -> web model (house.glb + lightmaps + meta.json).
 Run: blender -b --factory-startup -P planto3d/blender/gen.py -- plan.json OUTDIR [--quality draft|high] [--no-bake]
 Progress lines: 'PROGRESS <0-100> <message>' on stdout (read by the server)."""
-import json, math, os, shutil, sys, time
+import json, math, os, shutil, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [HERE, os.path.join(HERE, "..")]
@@ -12,12 +12,13 @@ BAKE = "--no-bake" not in argv
 os.makedirs(JOB, exist_ok=True)
 
 import bpy  # noqa: E402
-from lib import *  # noqa: E402,F401
 import lib  # noqa: E402
+from lib import ASSETS, MATS, collection, disjoint, mat, mesh_from_boxes, overlap, scene, set_level, subtract_all  # noqa: E402
+import furniture  # noqa: E402
+from furniture import build, ceiling_light, done, hang_light, item, p_cyl, p_pleats, place, tree  # noqa: E402
 import furnish  # noqa: E402
 from quantities import FLOOR_MAT, TILE_H, opening_heights, zone_at  # noqa: E402  (shared with the quantities sheet)
 import themes  # noqa: E402
-from mathutils import Vector  # noqa: E402
 
 
 def progress(p, msg):
@@ -31,6 +32,7 @@ lib.WALL_H = H
 floors = plan["floors"]
 NF = len(floors)
 T = themes.load(plan.get("theme"))       # furniture, decor, colours and floors of the interior theme
+furniture.T = T
 progress(2, "building walls")
 
 mat("tile", tex="large_floor_tiles_02", tile=1.5)
@@ -189,338 +191,6 @@ def stair_parts(f, rise):
     return boxes, meta
 
 
-# ------------------------------------------------------------------ procedural furniture not in lib
-def nightstand(x, y, rot):
-    group("nightstand", [(-0.75, 0.75, -0.7, 0.7, 0.2, 2.0, "teak"), (-0.7, 0.7, -0.75, -0.7, 1.15, 1.95, "laminate_w"),
-                         (-0.2, 0.2, -0.82, -0.75, 1.5, 1.6, "brass")], x, y, rot, bevel=0.02)
-    table_lamp(x, y, rot, 2.0)
-
-
-def table_lamp(x, y, rot, z):
-    r = item("table_lamp", x, y, rot, z=z)
-    p_cyl(r, "lamp_base", 0.18, 0.12, 0.7, "ceramic")
-    p_cyl(r, "lamp_shade", 0.45, 0.3, 0.6, "curtain", (0, 0, 0.7), solid=0.01)
-    done(r, collide=False)
-
-
-def sofa(x, y, rot, w=7.0, style="contemporary"):
-    """velvet sofa: rounded arms and back, loose seat and back cushions, throw pillows, brass feet.
-    style low: a low, square linen sofa on slim oak legs"""
-    hw = w / 2
-    r = item("sofa", x, y, rot)
-    if style == "low":
-        for sx in (-1, 1):
-            for sy in (-1, 1):
-                p_box(r, "sofa_leg", 0.12, 0.12, 0.4, "teak", (sx * (hw - 0.3), sy * 1.15, 0), bevel=0.01)
-        p_soft(r, "sofa_base", w, 3.0, 0.5, "linen_sofa", (0, 0, 0.4), r=0.06)
-        for s_ in (-1, 1):
-            p_soft(r, "sofa_arm", 0.45, 3.0, 1.15, "linen_sofa", (s_ * (hw - 0.22), 0, 0.4), r=0.08)
-        p_soft(r, "sofa_back", w - 0.9, 0.5, 1.6, "linen_sofa", (0, 1.25, 0.4), r=0.08)
-        n = max(2, round((w - 0.9) / 2.6))
-        cw = (w - 0.9) / n
-        for i in range(n):
-            cx = -hw + 0.45 + cw * (i + 0.5)
-            p_soft(r, "seat_cushion", cw - 0.03, 2.45, 0.42, "linen_sofa", (cx, -0.2, 0.9), r=0.1)
-            p_soft(r, "back_cushion", cw - 0.05, 0.5, 1.2, "linen_sofa", (cx, 0.78, 1.25), (-8, 0, 0), r=0.14)
-        for s_, m in ((-1, "boucle"), (1, "jacquard")):
-            p_soft(r, "throw_pillow", 1.25, 0.35, 1.25, m, (s_ * (hw - 1.3), 0.35, 1.38), (-18, 0, -s_ * 10), r=0.2)
-        return done(r)
-    for sx in (-1, 1):
-        for sy in (-1, 1):
-            p_cyl(r, "sofa_foot", 0.08, 0.05, 0.35, "brass", (sx * (hw - 0.35), sy * 1.2, 0), segs=16)
-    p_soft(r, "sofa_base", w, 3.0, 0.9, "velvet", (0, 0, 0.35), r=0.12)
-    for s_ in (-1, 1):
-        p_soft(r, "sofa_arm", 0.62, 3.0, 1.9, "velvet", (s_ * (hw - 0.31), 0, 0.35), r=0.25)
-    p_soft(r, "sofa_back", w - 1.2, 0.6, 1.55, "velvet", (0, 1.2, 1.2), r=0.2)
-    n = max(2, round((w - 1.24) / 2.2))
-    cw = (w - 1.24) / n
-    for i in range(n):
-        cx = -hw + 0.62 + cw * (i + 0.5)
-        p_soft(r, "seat_cushion", cw - 0.04, 2.35, 0.55, "velvet", (cx, -0.3, 1.2), r=0.2)
-        p_soft(r, "back_cushion", cw - 0.06, 0.55, 1.45, "velvet", (cx, 0.62, 1.68), (-12, 0, 0), r=0.24)
-    for s_, m in ((-1, "jacquard"), (1, "boucle")):
-        p_soft(r, "throw_pillow", 1.3, 0.38, 1.3, m, (s_ * (hw - 1.45), 0.2, 1.72), (-24, 0, -s_ * 12), r=0.22)
-    return done(r)
-
-
-def coffee_table(x, y, rot, style="contemporary"):
-    """tea table: oval white marble top on a walnut base with a shelf; books and a bowl on top.
-    style plank: a chunky reclaimed-plank table with a slatted shelf"""
-    r = item("coffee_table", x, y, rot)
-    if style == "plank":
-        for k in range(3):
-            p_box(r, "plank_top", 3.6, 0.64, 0.16, "raw_planks", (0, -0.66 + 0.66 * k, 1.29), bevel=0.02)
-        for sx in (-1, 1):
-            for sy in (-1, 1):
-                p_box(r, "plank_leg", 0.3, 0.3, 1.29, "raw_planks", (sx * 1.5, sy * 0.68, 0), bevel=0.02)
-            p_box(r, "plank_rail", 0.22, 1.6, 0.18, "raw_planks", (sx * 1.5, 0, 0.35), bevel=0.01)
-        for k in range(4):
-            p_box(r, "plank_shelf", 2.8, 0.34, 0.08, "raw_planks", (0, -0.6 + 0.4 * k, 0.45), bevel=0.01)
-        p_box(r, "book", 0.9, 0.65, 0.1, "blue_accent", (-0.8, 0.05, 1.45), (0, 0, 8), bevel=0.01)
-        p_bowl(r, "bowl", 0.4, 0.25, "ceramic", (0.7, 0.0, 1.7))
-        return done(r)
-    p_cyl(r, "table_top", 1.0, 1.0, 0.1, "marble_top", (0, 0, 1.35), sx=1.8, segs=64, bevel=0.03, seg=2)
-    p_cyl(r, "table_apron", 0.92, 0.92, 0.18, "teak", (0, 0, 1.17), sx=1.82, segs=64)
-    p_cyl(r, "table_shelf", 0.85, 0.85, 0.08, "teak", (0, 0, 0.35), sx=1.8, segs=64)
-    for sx in (-1, 1):
-        for sy in (-1, 1):
-            p_cyl(r, "table_leg", 0.07, 0.1, 1.17, "teak", (sx * 1.05, sy * 0.48, 0), segs=16)
-    p_box(r, "book", 0.9, 0.65, 0.1, "blue_accent", (-0.7, 0.05, 1.45), (0, 0, 8), bevel=0.01)
-    p_box(r, "book", 0.8, 0.6, 0.08, "throw", (-0.68, 0.08, 1.55), (0, 0, -4), bevel=0.01)
-    p_bowl(r, "bowl", 0.35, 0.22, "ceramic", (0.75, -0.05, 1.67))
-    p_box(r, "tray", 1.0, 0.6, 0.05, "brass", (0.0, 0.0, 0.43), bevel=0.01)
-    return done(r)
-
-
-def tv_unit(x, y, rot):
-    group("tv_unit", [(-2.5, 2.5, -0.7, 0.7, 0.5, 1.9, "teak"), (-2.4, 2.4, -0.72, -0.7, 0.7, 1.7, "laminate_w")],
-          x, y, rot, bevel=0.02)
-    r = math.radians(rot)                 # the unit's back (local +y, 0.7 ft) is on the wall: hang the TV 0.1 ft off it
-    tv(x - 0.5 * math.sin(r), y + 0.5 * math.cos(r), rot, z=3.4)
-
-
-def dining_set(x, y, rot, w=6.0, d=3.2, seats=6, style="contemporary", table=None, chairs=None):
-    """table (style oak: slim top on tapered legs; classic: walnut with an apron and turned legs; table: a model
-    piece fitted to w x d) and seats/2 chairs a side (chairs: the theme's chair piece)"""
-    hw, hd = w / 2, d / 2
-    a = math.radians(rot)
-    if table:
-        place_piece(table, (x - (hw if rot % 180 == 0 else hd), x + (hw if rot % 180 == 0 else hd),
-                            y - (hd if rot % 180 == 0 else hw), y + (hd if rot % 180 == 0 else hw)), rot, "dining_set")
-    elif style == "oak":
-        r = item("dining_table", x, y, rot)
-        p_box(r, "table_top", w, d, 0.12, "teak", (0, 0, 2.4), bevel=0.03)
-        for sx in (-1, 1):
-            for sy in (-1, 1):
-                p_cyl(r, "table_leg", 0.06, 0.1, 2.4, "teak", (sx * (hw - 0.45), sy * (hd - 0.35), 0), segs=20)
-        done(r)
-    elif style == "classic":
-        r = item("dining_table", x, y, rot)
-        p_box(r, "table_top", w, d, 0.16, "teak", (0, 0, 2.36), bevel=0.04)
-        p_box(r, "table_apron", w - 0.5, d - 0.5, 0.35, "teak", (0, 0, 2.01), bevel=0.02)
-        for sx in (-1, 1):
-            for sy in (-1, 1):                   # turned legs: a vase on a column on a foot
-                lx, ly = sx * (hw - 0.4), sy * (hd - 0.4)
-                p_cyl(r, "leg_foot", 0.13, 0.1, 0.25, "teak", (lx, ly, 0), segs=24)
-                p_cyl(r, "leg_vase", 0.1, 0.19, 0.55, "teak", (lx, ly, 0.25), segs=24)
-                p_cyl(r, "leg_vase", 0.19, 0.08, 0.5, "teak", (lx, ly, 0.8), segs=24)
-                p_cyl(r, "leg_column", 0.08, 0.1, 0.71, "teak", (lx, ly, 1.3), segs=24)
-                p_box(r, "leg_block", 0.28, 0.28, 0.35, "teak", (lx, ly, 2.01), bevel=0.02)
-        done(r)
-    else:
-        group("dining_table", [(-hw, hw, -hd, hd, 2.35, 2.5, "teak"),
-                               *[(sx * (hw - 0.4) - 0.12, sx * (hw - 0.4) + 0.12, sy * (hd - 0.4) - 0.12, sy * (hd - 0.4) + 0.12, 0, 2.35, "teak")
-                                 for sx in (-1, 1) for sy in (-1, 1)]], x, y, rot, bevel=0.02)
-    cw, cd = (themes.LIBRARY[chairs][1:3] if chairs in themes.LIBRARY else (1.6, 1.7))
-    per = seats // 2
-    for side in (-1, 1):
-        for i in range(per):
-            cx = -hw + w * (i + 0.5) / per
-            cy = side * (hd + (cd / 2 - 0.25 if chairs in themes.LIBRARY or chairs == "upload" else 0.6))
-            wx, wy = x + cx * math.cos(a) - cy * math.sin(a), y + cx * math.sin(a) + cy * math.cos(a)
-            crot = rot + (180 if side < 0 else 0)          # backrest on the side away from the table
-            if chairs in themes.LIBRARY or chairs == "upload":
-                place_piece(chairs, (wx - cw / 2, wx + cw / 2, wy - cd / 2, wy + cd / 2) if crot % 180 == 0 else
-                            (wx - cd / 2, wx + cd / 2, wy - cw / 2, wy + cw / 2), crot, "dining_chair")
-            elif chairs == "@plain":
-                plain_chair(wx, wy, crot)
-            else:
-                chair(wx, wy, crot)
-
-
-def plain_chair(x, y, rot):
-    """oak frame, linen seat pad, a gently curved two-rail back (front faces -y at rot 0, back on +y)"""
-    r = item("chair", x, y, rot)
-    for sx in (-1, 1):
-        p_cyl(r, "chair_leg", 0.05, 0.065, 1.45, "teak", (sx * 0.62, -0.6, 0), segs=16)
-        p_box(r, "chair_back_leg", 0.12, 0.12, 2.95, "teak", (sx * 0.62, 0.62, 0), (-6, 0, 0), bevel=0.02)
-    p_box(r, "chair_seat", 1.5, 1.5, 0.12, "teak", (0, 0, 1.45), bevel=0.03)
-    p_soft(r, "chair_pad", 1.38, 1.38, 0.14, "linen_sofa", (0, -0.02, 1.57), r=0.05)
-    for z in (2.2, 2.65):
-        p_box(r, "chair_rail", 1.36, 0.08, 0.22, "teak", (0, 0.7, z), bevel=0.02)
-    return done(r, collide=False)
-
-
-def chair(x, y, rot):
-    """at rot 0 the backrest ends up on +y (drawn on -y, turned 180 by the group call)"""
-    group("chair", [(-0.8, 0.8, -0.8, 0.8, 1.45, 1.6, "teak"), (-0.8, 0.8, -0.85, -0.7, 1.6, 3.2, "teak"),
-                    *[(sx * 0.65 - 0.07, sx * 0.65 + 0.07, sy * 0.65 - 0.07, sy * 0.65 + 0.07, 0, 1.45, "teak")
-                      for sx in (-1, 1) for sy in (-1, 1)],
-                    (-0.7, 0.7, -0.7, 0.7, 1.6, 1.75, "cushion")], x, y, rot + 180, bevel=0.02, collide=False)
-
-
-def car(x, y, rot):
-    place("covered_car", x, y, rot, collide=False)
-
-
-import bmesh, random  # noqa: E402
-
-mat("foliage", rough=0.9, tex="leafy_grass", tile=0.6, tint=(0.35, 0.55, 0.25))
-mat("bark", (0.25, 0.18, 0.12), 0.9)
-
-
-def blob(root, name, r, loc, mn="foliage", sub=2, jitter=0.18, seed=0):
-    """lumpy low-poly sphere (icosphere with random push) for foliage"""
-    rnd = random.Random(seed)
-    bm = bmesh.new()
-    bmesh.ops.create_icosphere(bm, subdivisions=sub, radius=r * lib.F)
-    for v in bm.verts:
-        v.co *= 1 + rnd.uniform(-jitter, jitter)
-    return lib._mesh_obj(name, bm, mn, root, loc, smooth=60)
-
-
-def tree(x, y, s=1.0, seed=0):
-    """light procedural tree: tapered trunk + clustered canopy (~3k triangles)"""
-    rnd = random.Random(seed)
-    r = item("tree", x, y, 0)
-    p_cyl(r, "trunk", 0.45 * s, 0.25 * s, 9 * s, "bark", segs=12)
-    for k in range(6):
-        a = rnd.uniform(0, 2 * math.pi)
-        d = rnd.uniform(1.0, 3.2) * s
-        blob(r, "canopy", rnd.uniform(2.6, 3.8) * s, (math.cos(a) * d, math.sin(a) * d, (9 + rnd.uniform(0, 4)) * s),
-             sub=3, seed=seed * 10 + k)
-    return done(r, collide=False)
-
-
-def plant(x, y, rot):
-    r = item("plant", x, y, rot)
-    p_cyl(r, "pot", 0.55, 0.75, 1.5, "terracotta", segs=24)
-    p_cyl(r, "soil", 0.68, 0.68, 0.05, "concrete", (0, 0, 1.4), segs=24)
-    for k, (dx, dy, dz, rr) in enumerate(((0, 0, 2.6, 0.9), (0.4, 0.2, 3.3, 0.7), (-0.35, -0.2, 3.1, 0.65), (0, 0.1, 3.9, 0.55))):
-        blob(r, "leaves", rr, (dx, dy, dz), sub=2, jitter=0.25, seed=int(rot) + k)
-    return done(r, collide=False)
-
-
-def outdoor_set(x, y, rot):
-    place("outdoor_table_chair_set_01", x, y, rot, collide=False)
-
-
-mat("rug_round", rough=1.0, tex="caban", tile=0.9, tint=(0.86, 0.83, 0.78))
-
-
-def bathtub(x, y, rot, l=5.4, w=2.6, h=1.8):
-    """built-in tub along a wall (long side on local x, back against +y)"""
-    t, hl, hw = 0.25, l / 2, w / 2
-    group("bathtub", [(-hl, hl, -hw, hw, 0, 0.35, "white_gloss"),
-                      (-hl, hl, -hw, -hw + t, 0.35, h, "white_gloss"), (-hl, hl, hw - t, hw, 0.35, h, "white_gloss"),
-                      (-hl, -hl + t, -hw + t, hw - t, 0.35, h, "white_gloss"), (hl - t, hl, -hw + t, hw - t, 0.35, h, "white_gloss"),
-                      (-hl + 0.4, -hl + 0.55, hw - 0.5, hw - 0.3, h, h + 0.6, "chrome"),
-                      (-hl + 0.4, -hl + 0.95, hw - 0.42, hw - 0.36, h + 0.5, h + 0.58, "chrome")], x, y, rot, bevel=0.04)
-
-
-def round_rug(x, y, r=4.0):
-    root = item("round_rug", x, y, 0)
-    p_cyl(root, "rug", r, r, 0.05, "rug_round", segs=72)
-    done(root, collide=False)
-
-
-def model(name, x, y, rot=0, z=0.0, scale=1.0):
-    place(name, x, y, rot, z=z, scale=scale, collide=False)
-
-
-UPLOADS, BOUNDS = {}, {}
-
-
-def protos(piece, slot):
-    """the template objects of a theme piece (imported once, then copied per use: glTF instancing), or None"""
-    if piece in themes.LIBRARY:
-        return lib.load_model(piece)
-    key = themes.upload_path(T["id"], slot)
-    if key not in UPLOADS:
-        before = set(bpy.data.objects)
-        try:
-            bpy.ops.import_scene.gltf(filepath=key)
-        except RuntimeError as e:                    # a broken file: the built-in piece stands in for it
-            print("UPLOADED MODEL FAILED", slot, e, flush=True)
-        new = [o for o in bpy.data.objects if o not in before]
-        for o in new:
-            for c in list(o.users_collection):
-                c.objects.unlink(o)
-            for m in {sl.material for sl in o.material_slots if sl.material and sl.material.use_nodes} if o.type == "MESH" else ():
-                lib.glass_from_transmission(m)
-        UPLOADS[key] = new if any(o.type == "MESH" for o in new) else None
-    return UPLOADS[key]
-
-
-def place_piece(piece, box, rot, slot, z=0.0):
-    """a model piece fitted into box (feet; its front facing the way rot says), standing z ft above the floor.
-    -> its height in feet as placed, or None if there is no model to place"""
-    objs = protos(piece, slot)
-    if not objs:
-        return None
-    if id(objs) not in BOUNDS:
-        bpy.context.view_layer.update()
-        pts = [o.matrix_world @ Vector(c) for o in objs if o.type == "MESH" for c in o.bound_box]
-        BOUNDS[id(objs)] = (Vector([min(p[i] for p in pts) for i in range(3)]), Vector([max(p[i] for p in pts) for i in range(3)]))
-    lo, hi = BOUNDS[id(objs)]
-    turn = themes.LIBRARY[piece][4] if piece in themes.LIBRARY else 0
-    mw, md = (hi.y - lo.y, hi.x - lo.x) if turn % 180 == 90 else (hi.x - lo.x, hi.y - lo.y)
-    x0, x1, y0, y1 = box
-    bw, bd = (y1 - y0, x1 - x0) if round(rot) % 180 == 90 else (x1 - x0, y1 - y0)
-    s = min(bw * lib.F / max(mw, 1e-6), bd * lib.F / max(md, 1e-6))
-    root = bpy.data.objects.new(f"{slot}_{piece}", None)
-    collection("furniture").objects.link(root)
-    copies = {}
-    for o in objs:
-        c = o.copy()                                 # shares the mesh
-        copies[o] = c
-        collection("furniture").objects.link(c)
-    for o, c in copies.items():
-        if o.parent in copies:
-            c.parent = copies[o.parent]
-        else:
-            c.parent = root
-            c.location = o.location - Vector(((lo.x + hi.x) / 2, (lo.y + hi.y) / 2, lo.z))   # centred, standing on z
-    root.scale = (s, s, s)
-    root.rotation_euler = (0, 0, math.radians(rot + turn))
-    root.location = ((x0 + x1) / 2 * lib.F, (y0 + y1) / 2 * lib.F, (lib.LEVEL + z) * lib.F)
-    return (hi.z - lo.z) * s / lib.F
-
-
-def build(it):
-    """one furniture item in the theme's piece for its slot: a model fitted to the item's box, or a built-in piece"""
-    kw = dict(it["kw"])
-    fn, piece = it["fn"], kw.pop("piece", None) or T["slots"].get(it["fn"])
-    x, y, rot = it["args"][:3] if len(it["args"]) >= 3 else (0, 0, 0)
-    if fn == "dining_set":
-        chairs = T["slots"]["dining_chair"]
-        if piece in themes.LIBRARY or piece == "upload":
-            return dining_set(*it["args"], **{k: v for k, v in kw.items() if k in ("w", "d", "seats")}, table=piece, chairs=chairs)
-        return dining_set(*it["args"], **kw, chairs=chairs, **({"style": piece[1:]} if piece and piece != "@contemporary" else {}))
-    if piece in themes.LIBRARY or piece == "upload":
-        h = place_piece(piece, it["box"], rot, fn, z=kw.get("z", 0.0))
-        if h is not None:
-            if fn == "nightstand":
-                table_lamp(x, y, rot, h)
-            if fn == "tv_unit" and T["tv"]:              # the TV on top, against the wall behind the unit
-                b, r = it["box"], math.radians(rot)
-                back = ((b[3] - b[2]) if round(rot) % 180 == 0 else (b[1] - b[0])) / 2
-                tv(x - (back - 0.2) * math.sin(r), y + (back - 0.2) * math.cos(r), rot, z=h + 0.4)
-            return
-        piece = None                                     # (an upload that failed: the built-in piece)
-    if fn not in CALLS:                                  # decor of a theme no longer chosen
-        return
-    if piece and piece.startswith("@") and piece != "@contemporary" and fn in STYLED:
-        kw["style"] = piece[1:]
-    kw.pop("z", None)
-    CALLS[fn](*it["args"], **kw)
-
-
-def hang_light(piece, cx, cy):
-    """a theme's ceiling light over (cx, cy): hung from the ceiling, its bottom no lower than 7.2 ft"""
-    w, d, h = themes.LIBRARY[piece][1:4] if piece in themes.LIBRARY else (2.0, 2.0, 2.5)
-    s = min(1.0, max(0.3, (H - 7.2) / h))
-    place_piece(piece, (cx - w * s / 2, cx + w * s / 2, cy - d * s / 2, cy + d * s / 2), 0, "light", z=H - h * s)
-
-
-CALLS = dict(bathtub=bathtub, round_rug=round_rug, model=model, bed=bed, nightstand=nightstand, wardrobe=wardrobe, desk=desk, wc2=wc2, vanity=vanity,
-             shower2=lambda x, y, rot: shower2(x, y, rot), geyser=lambda x, y, rot: geyser(x, y, rot),
-             kitchen_run=kitchen_run, chimney=chimney, wall_cab2=wall_cab2, fridge2=fridge2, washer2=washer2,
-             puja_mandir=puja_mandir, sofa=sofa, coffee_table=coffee_table, rug=rug, tv_unit=tv_unit,
-             dining_set=dining_set, car=car, plant=plant, outdoor_set=outdoor_set)
-CALLS.update(light=lambda x, y, rot, z=0.0: ceiling_light(x, y, 0.7),          # (only the Themes page's preview row
-             dining_chair=lambda x, y, rot, style=None: (plain_chair if style == "plain" else chair)(x, y, rot))   # has these)
-STYLED = {"bed", "wardrobe", "sofa", "coffee_table", "dining_chair"}     # builders that take style= (dining_set: see build)
 LIGHT_ROOMS = {"living", "dining", "bedroom", "study", "dress", "passage"}      # where a theme hangs its own light
 
 
@@ -797,7 +467,7 @@ import bake  # noqa: E402
 
 # imported models (scans, uploads) get a light map of their own per storey: their many small faces crowd the walls'
 # map (blurry walls) and can make its unwrap fail. Baked first: joining keeps their world place before their parents go.
-model_meshes = {o.data for objs in [*lib.PROTO.values(), *UPLOADS.values()] if objs for o in objs if o.type == "MESH"}
+model_meshes = {o.data for objs in [*furniture.PROTO.values(), *furniture.UPLOADS.values()] if objs for o in objs if o.type == "MESH"}
 groups = {}
 for k, objs in by_floor.items():
     models = [o for o in objs if o.type == "MESH" and o.data in model_meshes]
