@@ -9,6 +9,9 @@ THREE = os.path.join(HERE, "node_modules", "three")
 BLENDER = os.environ.get("BLENDER") or shutil.which("blender") or "blender"      # set BLENDER to its full path if it is not on PATH
 BUILD_TIMEOUT = 2 * 3600        # seconds; a high-quality build of a large house takes well under an hour
 ID = re.compile(r"^[a-f0-9]{12}$")
+# raise ENGINE when a change to the build (blender/, furnish.py, themes.py) fixes or changes what a house looks like:
+# houses built before it are then marked out of date in the review page and the walkthrough
+ENGINE = 1
 import catalog, detect, fetch_assets, furnish, themes  # noqa: E402
 
 os.makedirs(JOBS, exist_ok=True)
@@ -251,7 +254,8 @@ def builder():
             for f in ("house.blend", "house.blend1", "house_baked.blend1"):      # keep house_baked.blend only
                 if os.path.exists(os.path.join(d, f)):
                     os.remove(os.path.join(d, f))
-            status(jid, stage="done", progress=100, message="Ready", quality=quality, build_seconds=round(time.time() - t0))
+            status(jid, stage="done", progress=100, message="Ready", quality=quality, build_seconds=round(time.time() - t0),
+                   engine=ENGINE)
         except Exception as e:
             traceback.print_exc()
             status(jid, stage="failed", message=str(e))

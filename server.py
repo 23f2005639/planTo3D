@@ -119,6 +119,11 @@ class H(BaseHTTPRequestHandler):
             if st and st.get("stage") == "building" and st.get("started"):      # counted here: the viewer's clock may differ
                 left = st["started"] + st["eta_total"] - time.time()
                 st["eta_left"] = max(0, round(min(left, 15) if st.get("progress", 0) >= 92 else left))   # 92 = exporting, the last step
+                st["elapsed"] = round(time.time() - st["started"])
+            if st and st.get("stage") not in jobs.BUSY:      # before a build: how long each quality should take
+                st["eta"] = {q: round(jobs.estimate(m.group(1), q)) for q in ("draft", "high")}
+            if st and st.get("stage") == "done":            # built before a fix to the build: worth building again
+                st["outdated"] = st.get("engine", 0) < jobs.ENGINE
             return self.send(200 if st else 404, st or {"error": "no such job"})
         m = re.match(r"^/api/jobs/([a-f0-9]{12})/furniture$", p)
         if m:

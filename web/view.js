@@ -26,6 +26,13 @@ const camera = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, 0.05, 4
 const env = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
 
 const meta = await fetch(base + 'meta.json').then((r) => r.json());
+if (!site) {      // a house built before a fix to the build: say so, with the way to build it again
+  fetch(`/api/jobs/${job}`).then((r) => r.json()).then((st) => {
+    $('old').hidden = !st.outdated;
+    $('oldlink').href = `/web/edit.html?job=${job}`;
+  }).catch(() => {});
+  $('oldx').onclick = () => { $('old').hidden = true; };
+}
 const draco = new DRACOLoader().setDecoderPath((site ? '.' : '') + '/three/examples/jsm/libs/draco/');
 const gltf = await new GLTFLoader().setDRACOLoader(draco).loadAsync(base + 'house.glb', (e) => {
   if (e.total) $('status').textContent = `Loading model… ${Math.round(100 * e.loaded / e.total)}%`;

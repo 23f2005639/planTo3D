@@ -171,7 +171,7 @@ sequenceDiagram
 |---|---|
 | `GET /api/system` | What is installed: `{ ready, blender, pdf_tools, viewer, materials }` |
 | `POST /api/upload` | Body: the PDF. Header `X-Filename`. Returns `{ id }` and starts detection |
-| `GET /api/jobs/{id}` | `{ stage, progress, message, floors, eta_left }`. Stages: `detecting`, `detected`, `queued`, `building`, `done`, `failed` |
+| `GET /api/jobs/{id}` | `{ stage, progress, message, floors, eta_left, elapsed, eta, outdated }`. Stages: `detecting`, `detected`, `queued`, `building`, `done`, `failed`. `eta` (seconds per quality) before a build; `outdated` when the house was built before the build last changed |
 | `GET /jobs/{id}/plan.json` | The detected plan (feet): walls, openings, rooms, stairs per storey |
 | `POST /api/jobs/{id}/plan` | Save an edited plan. `"furnish": false` builds empty rooms. A floor's `items` list (furniture placed on the review page) replaces the rules for that floor |
 | `GET /api/jobs/{id}/quantities` | Areas in sq ft from the saved plan: `{ floors: [{ rooms: [{ name, finish, area, paint, tiles }] }], finishes, paint, ceiling, tiles, openings, furniture }`. `/web/quantities.html?job={id}` shows it as a page |
